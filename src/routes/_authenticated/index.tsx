@@ -2,12 +2,13 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
-import { ArrowDownRight, ArrowUpRight, Minus, Pencil, Plus, Trash2, CalendarPlus, LogOut, FileSpreadsheet, Target, Moon, Sun } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, Minus, Pencil, Plus, Trash2, CalendarPlus, LogOut, FileSpreadsheet, Target, Moon, Sun, ChartNoAxesCombined, ChevronUp, PanelTopOpen } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { compute, loadAll, type Indicator } from "@/lib/data";
 import { formatValue, monthLabel, MONTH_NAMES, parseInput, toEditString, variation } from "@/lib/format";
 import { MultiSelect } from "@/components/MultiSelect";
+import { useAutoHideToolbar } from "@/hooks/use-auto-hide-toolbar";
 import { IndicatorDialog, type IndicatorDraft } from "@/components/IndicatorDialog";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -47,6 +48,8 @@ function Dashboard() {
   const [toDelete, setToDelete] = useState<Indicator | null>(null);
   const [goalsFor, setGoalsFor] = useState<Indicator | null>(null);
   const [theme, setTheme] = useState<"light" | "dark">("light");
+  const [showChart, setShowChart] = useState(false);
+  const { toolbarRef, scrollRef, hidden: toolbarHidden, show: showToolbar } = useAutoHideToolbar();
   const { data: goals = [] } = useQuery({ queryKey: ["goals"], queryFn: loadGoals, staleTime: Infinity });
 
   useEffect(() => {
@@ -224,26 +227,32 @@ function Dashboard() {
   const draftFrom = (i: Indicator): IndicatorDraft => ({ kind: i.kind, name: i.name, sector: i.sector, grp: i.grp, bold: i.bold, indent: i.indent, unit: i.unit, decimals: i.decimals, companies: i.companies, rmr: i.rmr, rid: i.rid, rgr: i.rgr });
 
   return (
-    <div className="min-h-screen bg-background lg:flex lg:h-dvh lg:flex-col">
-      <header className="shrink-0 border-b border-border bg-card">
-        <div className="flex w-full min-w-0 flex-wrap items-end justify-between gap-4 px-3 py-4 sm:px-6">
-          <div className="flex min-w-0 items-center gap-3">
-            <img src="/logoOdontoart.png" alt="Odontoart Planos Odontológicos" className="h-12 w-[120px] shrink-0 object-cover object-center" />
+    <div className="min-h-screen bg-background [overflow-anchor:none] lg:flex lg:h-dvh lg:flex-col">
+      <header ref={toolbarRef} hidden={toolbarHidden} className="shrink-0 border-b border-border bg-card">
+        <div className="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2">
+          <div className="flex min-w-0 shrink-0 items-center gap-2">
+            <img src="/logoOdontoart.png" alt="Odontoart Planos Odontológicos" className="h-9 w-[88px] shrink-0 object-cover object-center" />
             <div className="min-w-0">
-              <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">RID Geral</p>
-              <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Indicadores de Gestão · Odontoart &amp; New Odonto</h1>
+              <p className="text-[9px] uppercase leading-3 tracking-[0.2em] text-muted-foreground">RID Geral</p>
+              <h1 className="text-base font-semibold leading-6 tracking-tight">Indicadores de Gestão</h1>
             </div>
           </div>
-          <div className="flex min-w-0 flex-wrap gap-2">
-            <Button variant="outline" size="sm" onClick={toggleTheme} aria-label={`Ativar tema ${theme === "light" ? "escuro" : "claro"}`} title={`Ativar tema ${theme === "light" ? "escuro" : "claro"}`}>
-              {theme === "light" ? <Moon className="mr-1 h-4 w-4" /> : <Sun className="mr-1 h-4 w-4" />}
-              {theme === "light" ? "Tema escuro" : "Tema claro"}
+          <div aria-label="Filtros" className="order-3 flex w-full min-w-0 flex-wrap gap-1 lg:order-none lg:w-auto lg:flex-1">
+            <MultiSelect label="Setor" options={sectors.map((s) => ({ value: s, label: s }))} value={fSector} onChange={setFSector} />
+            <MultiSelect label="Ano" options={years.map((y) => ({ value: y, label: y }))} value={fYear} onChange={setFYear} />
+            <MultiSelect label="Mês" options={MONTH_NAMES.map((n, k) => ({ value: String(k + 1), label: n }))} value={fMonth} onChange={setFMonth} />
+            <MultiSelect label="Relatório" options={[{ value: "rmr", label: "RMR" }, { value: "rid", label: "RID" }, { value: "rgr", label: "RGR" }]} value={fReport} onChange={setFReport} />
+            <MultiSelect label="Empresa" options={[{ value: "Odontoart", label: "Odontoart" }, { value: "New Odonto", label: "New Odonto" }]} value={fCompany} onChange={setFCompany} />
+          </div>
+          <div aria-label="Ações do painel" className="ml-auto flex shrink-0 gap-1">
+            <Button variant="outline" size="icon" className="h-8 w-8" onClick={toggleTheme} aria-label={`Ativar tema ${theme === "light" ? "escuro" : "claro"}`} title={`Ativar tema ${theme === "light" ? "escuro" : "claro"}`}>
+              {theme === "light" ? <Moon /> : <Sun />}
             </Button>
-            <Button variant="ghost" size="sm" onClick={async () => { await qc.cancelQueries(); qc.clear(); await supabase.auth.signOut(); navigate({ to: "/auth", replace: true }); }}><LogOut className="mr-1 h-4 w-4" />Sair</Button>
+            <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Sair" title="Sair" onClick={async () => { await qc.cancelQueries(); qc.clear(); await supabase.auth.signOut(); navigate({ to: "/auth", replace: true }); }}><LogOut /></Button>
             <input id="import-xlsx" type="file" accept=".xlsx,.xls" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) importFile.mutate(f); e.target.value = ""; }} />
             <input id="import-goals" type="file" accept=".xlsx,.xls" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) importGoals.mutate(f); e.target.value = ""; }} />
             <DropdownMenu>
-              <DropdownMenuTrigger asChild><Button variant="outline" size="sm" disabled={importFile.isPending}><FileSpreadsheet className="mr-1 h-4 w-4" />Importar/Exportar</Button></DropdownMenuTrigger>
+              <DropdownMenuTrigger asChild><Button variant="outline" size="icon" className="h-8 w-8" aria-label="Importar/Exportar" title="Importar/Exportar" disabled={importFile.isPending}><FileSpreadsheet /></Button></DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuItem onSelect={() => computed && exportExcel(rows, visibleMonths, get, computed.totals)}>Exportar tela filtrada (Excel)</DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => document.getElementById("import-xlsx")?.click()}>Importar planilha preenchida</DropdownMenuItem>
@@ -251,83 +260,89 @@ function Dashboard() {
                 <DropdownMenuItem onSelect={() => document.getElementById("import-goals")?.click()}>Importar metas (Excel)</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
-            <Button variant="outline" size="sm" onClick={() => addMonth.mutate()}><CalendarPlus className="mr-1 h-4 w-4" />Novo mês</Button>
-            <Button size="sm" onClick={() => setDialog({ mode: "new", draft: { ...EMPTY_DRAFT, sector: sel?.sector ?? "", grp: sel?.grp ?? null, companies: sel?.companies ?? [] } })}><Plus className="mr-1 h-4 w-4" />Novo indicador</Button>
+            <Button variant="outline" size="icon" className="h-8 w-8" aria-label="Novo mês" title="Novo mês" onClick={() => addMonth.mutate()}><CalendarPlus /></Button>
+            <Button size="icon" className="h-8 w-8" aria-label="Novo indicador" title="Novo indicador" onClick={() => setDialog({ mode: "new", draft: { ...EMPTY_DRAFT, sector: sel?.sector ?? "", grp: sel?.grp ?? null, companies: sel?.companies ?? [] } })}><Plus /></Button>
           </div>
-        </div>
-        <div className="flex w-full flex-wrap gap-2 px-3 pb-4 sm:px-6">
-          <MultiSelect label="Setor" options={sectors.map((s) => ({ value: s, label: s }))} value={fSector} onChange={setFSector} />
-          <MultiSelect label="Ano" options={years.map((y) => ({ value: y, label: y }))} value={fYear} onChange={setFYear} />
-          <MultiSelect label="Mês" options={MONTH_NAMES.map((n, k) => ({ value: String(k + 1), label: n }))} value={fMonth} onChange={setFMonth} />
-          <MultiSelect label="Relatório" options={[{ value: "rmr", label: "RMR" }, { value: "rid", label: "RID" }, { value: "rgr", label: "RGR" }]} value={fReport} onChange={setFReport} />
-          <MultiSelect label="Empresa" options={[{ value: "Odontoart", label: "Odontoart" }, { value: "New Odonto", label: "New Odonto" }]} value={fCompany} onChange={setFCompany} />
         </div>
       </header>
 
-      <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4 px-3 py-4 sm:px-6 lg:min-h-0 lg:flex-1 lg:grid-rows-[auto_minmax(12rem,1fr)_auto]">
-        <section aria-label="Resumo do indicador" className="grid min-w-0 gap-3 lg:grid-cols-[320px_minmax(0,1fr)]">
-          {sel && kpi ? (
-            <>
-              <div className="min-w-0 break-words rounded-lg border border-border bg-card p-4">
-                <p className="text-xs uppercase tracking-wider text-muted-foreground">{sel.sector}{sel.grp ? ` · ${sel.grp}` : ""}</p>
-                <h2 className="mt-1 font-medium leading-snug">{sel.name}</h2>
-                <div className="mt-3">
-                  <p className="text-xs text-muted-foreground">Valor atual {kpi.month ? `(${monthLabel(kpi.month)})` : ""}</p>
-                  <p className="text-3xl font-semibold tabular-nums">{kpi.cur !== null ? formatValue(kpi.cur, sel.unit, sel.decimals) : "—"}</p>
+      <main className="flex w-full min-w-0 flex-col gap-2 p-3 lg:min-h-0 lg:flex-1">
+        {sel && kpi && (
+          <section aria-label="Resumo do indicador" className="min-w-0 space-y-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border bg-card px-3 py-1.5">
+              <h2 className="w-full min-w-0 truncate text-xs font-medium sm:w-auto sm:flex-1 sm:text-sm" title={sel.name}>{sel.name}</h2>
+              <span className="text-sm font-semibold tabular-nums">{kpi.cur !== null ? formatValue(kpi.cur, sel.unit, sel.decimals) : "—"}</span>
+              <div className="flex gap-1">
+                <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Editar indicador selecionado" title="Editar indicador" onClick={() => setDialog({ mode: "edit", id: sel.id, draft: draftFrom(sel) })}><Pencil /></Button>
+                <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Metas do indicador selecionado" title="Metas" onClick={() => setGoalsFor(sel)}><Target /></Button>
+                <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Excluir indicador selecionado" title="Excluir indicador" onClick={() => setToDelete(sel)}><Trash2 /></Button>
+              </div>
+              <Button variant="ghost" size="sm" className="h-7 px-2" aria-expanded={showChart} aria-controls="indicator-analysis" onClick={() => setShowChart((open) => !open)}>
+                {showChart ? <ChevronUp /> : <ChartNoAxesCombined />}{showChart ? "Ocultar gráfico" : "Ver gráfico"}
+              </Button>
+            </div>
+            {showChart && (
+              <div id="indicator-analysis" className="grid min-w-0 gap-2 lg:grid-cols-[320px_minmax(0,1fr)]">
+                <div className="min-w-0 break-words rounded-lg border border-border bg-card p-4">
+                  <p className="text-xs uppercase tracking-wider text-muted-foreground">{sel.sector}{sel.grp ? ` · ${sel.grp}` : ""}</p>
+                  <div className="mt-3">
+                    <p className="text-xs text-muted-foreground">Valor atual {kpi.month ? `(${monthLabel(kpi.month)})` : ""}</p>
+                    <p className="text-2xl font-semibold tabular-nums">{kpi.cur !== null ? formatValue(kpi.cur, sel.unit, sel.decimals) : "—"}</p>
+                  </div>
+                  <div className="mt-2">
+                    <p className="text-xs text-muted-foreground">Variação vs. mês anterior {kpi.prevMonth ? `(${monthLabel(kpi.prevMonth)})` : ""}</p>
+                    {kpi.varPct === null ? (
+                      <p className="flex items-center gap-1 text-lg text-muted-foreground"><Minus className="h-4 w-4" />sem base válida</p>
+                    ) : (
+                      <p className="flex items-center gap-1 text-lg font-medium tabular-nums">
+                        {kpi.varPct > 0 ? <ArrowUpRight className="h-5 w-5 text-primary" /> : kpi.varPct < 0 ? <ArrowDownRight className="h-5 w-5 text-primary" /> : <Minus className="h-5 w-5" />}
+                        {(kpi.varPct * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1, minimumFractionDigits: 1 })}%
+                      </p>
+                    )}
+                  </div>
+                  <div className="mt-3">
+                    <p className="text-xs text-muted-foreground">Meta {kpiGoal ? `(${DIRECTIONS.find((x) => x.value === kpiGoal.direction)?.symbol} ${formatValue(kpiGoal.target, sel.unit, sel.decimals)})` : ""}</p>
+                    {kpiGoal ? (
+                      <>
+                        <div className="mt-1 h-2.5 w-full overflow-hidden rounded-full bg-muted">
+                          <div className={`h-full rounded-full ${STATUS_BG[kpiStatus]}`} style={{ width: `${Math.max(0, Math.min(1, kpiAch ?? 0)) * 100}%` }} />
+                        </div>
+                        <p className="mt-1 flex items-center gap-1.5 text-sm tabular-nums"><Dot s={kpiStatus} />{kpiAch !== null ? `${(kpiAch * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}% da meta` : "sem valor para comparar"} · {STATUS_LABEL[kpiStatus]}</p>
+                      </>
+                    ) : <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground"><Dot s="none" />sem meta cadastrada</p>}
+                  </div>
                 </div>
-                <div className="mt-2">
-                  <p className="text-xs text-muted-foreground">Variação vs. mês anterior {kpi.prevMonth ? `(${monthLabel(kpi.prevMonth)})` : ""}</p>
-                  {kpi.varPct === null ? (
-                    <p className="flex items-center gap-1 text-lg text-muted-foreground"><Minus className="h-4 w-4" />sem base válida</p>
-                  ) : (
-                    <p className="flex items-center gap-1 text-lg font-medium tabular-nums">
-                      {kpi.varPct > 0 ? <ArrowUpRight className="h-5 w-5 text-primary" /> : kpi.varPct < 0 ? <ArrowDownRight className="h-5 w-5 text-primary" /> : <Minus className="h-5 w-5" />}
-                      {(kpi.varPct * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1, minimumFractionDigits: 1 })}%
-                    </p>
-                  )}
-                </div>
-                <div className="mt-3">
-                  <p className="text-xs text-muted-foreground">Meta {kpiGoal ? `(${DIRECTIONS.find((x) => x.value === kpiGoal.direction)?.symbol} ${formatValue(kpiGoal.target, sel.unit, sel.decimals)})` : ""}</p>
-                  {kpiGoal ? (
-                    <>
-                      <div className="mt-1 h-2.5 w-full overflow-hidden rounded-full bg-muted">
-                        <div className={`h-full rounded-full ${STATUS_BG[kpiStatus]}`} style={{ width: `${Math.max(0, Math.min(1, kpiAch ?? 0)) * 100}%` }} />
-                      </div>
-                      <p className="mt-1 flex items-center gap-1.5 text-sm tabular-nums"><Dot s={kpiStatus} />{kpiAch !== null ? `${(kpiAch * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}% da meta` : "sem valor para comparar"} · {STATUS_LABEL[kpiStatus]}</p>
-                    </>
-                  ) : <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground"><Dot s="none" />sem meta cadastrada</p>}
-                </div>
-                <div className="mt-3 flex flex-wrap gap-1">
-                  <Button variant="outline" size="sm" className="shrink-0 px-2" onClick={() => setDialog({ mode: "edit", id: sel.id, draft: draftFrom(sel) })}><Pencil className="mr-1 h-3.5 w-3.5 shrink-0" />Editar</Button>
-                  <Button variant="outline" size="sm" className="shrink-0 px-2" onClick={() => setToDelete(sel)}><Trash2 className="mr-1 h-3.5 w-3.5 shrink-0" />Excluir</Button>
-                  <Button variant="outline" size="sm" className="shrink-0 px-2" onClick={() => setGoalsFor(sel)}><Target className="mr-1 h-3.5 w-3.5 shrink-0" />Metas</Button>
+                <div className="relative min-h-48 min-w-0 rounded-lg border border-border bg-card">
+                  <div className="absolute inset-3 sm:inset-4">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <LineChart data={chartData} margin={{ left: 10, right: 20, top: 10 }}>
+                        <CartesianGrid stroke="var(--border)" vertical={false} />
+                        <XAxis dataKey="month" tick={{ fontSize: 12, fill: "var(--muted-foreground)" }} />
+                        <YAxis width={90} tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} tickFormatter={(v) => formatValue(v, sel.unit, sel.unit === "percentual" ? 0 : sel.decimals)} />
+                        <Tooltip formatter={(v: number) => formatValue(v, sel.unit, sel.decimals)} contentStyle={{ backgroundColor: "var(--card)", borderColor: "var(--border)", color: "var(--foreground)" }} labelStyle={{ color: "var(--foreground)" }} itemStyle={{ color: "var(--foreground)" }} />
+                        <Line type="monotone" dataKey="value" name={sel.name} stroke="var(--primary)" strokeWidth={2} dot={{ r: 3 }} connectNulls={false} />
+                        <Line type="stepAfter" dataKey="goal" name="Meta" stroke="var(--muted-foreground)" strokeWidth={1.5} strokeDasharray="5 4" dot={false} connectNulls={false} />
+                      </LineChart>
+                    </ResponsiveContainer>
+                  </div>
                 </div>
               </div>
-              <div className="relative min-h-64 min-w-0 rounded-lg border border-border bg-card">
-                <div className="absolute inset-3 sm:inset-4">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={chartData} margin={{ left: 10, right: 20, top: 10 }}>
-                      <CartesianGrid stroke="var(--border)" vertical={false} />
-                      <XAxis dataKey="month" tick={{ fontSize: 12, fill: "var(--muted-foreground)" }} />
-                      <YAxis width={90} tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} tickFormatter={(v) => formatValue(v, sel.unit, sel.unit === "percentual" ? 0 : sel.decimals)} />
-                      <Tooltip formatter={(v: number) => formatValue(v, sel.unit, sel.decimals)} contentStyle={{ backgroundColor: "var(--card)", borderColor: "var(--border)", color: "var(--foreground)" }} labelStyle={{ color: "var(--foreground)" }} itemStyle={{ color: "var(--foreground)" }} />
-                      <Line type="monotone" dataKey="value" name={sel.name} stroke="var(--primary)" strokeWidth={2} dot={{ r: 3 }} connectNulls={false} />
-                      <Line type="stepAfter" dataKey="goal" name="Meta" stroke="var(--muted-foreground)" strokeWidth={1.5} strokeDasharray="5 4" dot={false} connectNulls={false} />
-                    </LineChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-            </>
-          ) : (
-            <p className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground lg:col-span-2">Clique em um indicador na tabela para ver o valor atual, a variação e a evolução mensal.</p>
-          )}
-        </section>
+            )}
+          </section>
+        )}
 
-        <section aria-label="Tabela de indicadores" tabIndex={0} className="max-h-[75dvh] min-w-0 overflow-auto rounded-lg border border-border bg-card lg:max-h-none">
+        <section ref={scrollRef} aria-label="Tabela de indicadores" tabIndex={0} className="max-h-[75dvh] min-h-48 min-w-0 flex-1 overflow-auto rounded-lg border border-border bg-card lg:max-h-none">
           <table className="w-full border-collapse text-sm">
             <thead className="bg-secondary">
               <tr>
-                <th className="sticky left-0 top-0 z-30 min-w-44 bg-secondary px-3 py-2 text-left font-medium sm:min-w-[360px]">Indicador</th>
+                <th className="sticky left-0 top-0 z-30 min-w-44 bg-secondary px-3 py-1 text-left font-medium sm:min-w-[360px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Indicador</span>
+                    {toolbarHidden && (
+                      <Button variant="outline" size="icon" className="h-7 w-7 shrink-0" aria-label="Mostrar barra de ferramentas" title="Mostrar barra de ferramentas" onClick={showToolbar}><PanelTopOpen /></Button>
+                    )}
+                  </div>
+                </th>
                 {visibleMonths.map((m) => <th key={m} className="sticky top-0 z-20 min-w-[110px] bg-secondary px-3 py-2 text-right font-medium">{monthLabel(m)}</th>)}
                 <th className="sticky top-0 z-20 min-w-[120px] bg-secondary px-3 py-2 text-right font-medium">Total 2026</th>
                 <th className="sticky top-0 z-20 bg-secondary px-2 py-2 text-center font-medium">RMR</th>
@@ -389,7 +404,6 @@ function Dashboard() {
             </tbody>
           </table>
         </section>
-        <p className="text-xs text-muted-foreground">Clique numa linha para ver o gráfico · clique duas vezes num valor para editar (Enter salva, Esc cancela; deixe vazio para apagar; comece com “=” para fórmula).</p>
       </main>
 
       {goalsFor && <GoalsDialog indicator={goalsFor} goals={goals} years={years} onClose={() => setGoalsFor(null)} onChanged={() => qc.invalidateQueries({ queryKey: ["goals"] })} />}
