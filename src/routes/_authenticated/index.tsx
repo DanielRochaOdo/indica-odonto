@@ -332,7 +332,7 @@ function Dashboard() {
         )}
 
         <section ref={scrollRef} aria-label="Tabela de indicadores" tabIndex={0} className="max-h-[75dvh] min-h-48 min-w-0 flex-1 overflow-auto rounded-lg border border-border bg-card lg:max-h-none">
-          <table className="w-full border-collapse text-sm">
+          <table className="indicator-table w-full border-collapse">
             <thead className="bg-secondary">
               <tr>
                 <th className="sticky left-0 top-0 z-30 min-w-44 bg-secondary px-3 py-1 text-left font-medium sm:min-w-[360px]">
@@ -343,8 +343,8 @@ function Dashboard() {
                     )}
                   </div>
                 </th>
-                {visibleMonths.map((m) => <th key={m} className="sticky top-0 z-20 min-w-[110px] bg-secondary px-3 py-2 text-right font-medium">{monthLabel(m)}</th>)}
-                <th className="sticky top-0 z-20 min-w-[120px] bg-secondary px-3 py-2 text-right font-medium">Total 2026</th>
+                {visibleMonths.map((m) => <th key={m} className="sticky top-0 z-20 min-w-[110px] bg-secondary px-1.5 py-1 text-right font-medium">{monthLabel(m)}</th>)}
+                <th className="sticky top-0 z-20 min-w-[120px] bg-secondary px-1.5 py-1 text-right font-medium">Total 2026</th>
                 <th className="sticky top-0 z-20 bg-secondary px-2 py-2 text-center font-medium">RMR</th>
                 <th className="sticky top-0 z-20 bg-secondary px-2 py-2 text-center font-medium">RID</th>
                 <th className="sticky top-0 z-20 bg-secondary px-2 py-2 text-center font-medium">RGR</th>
@@ -359,7 +359,7 @@ function Dashboard() {
                 if (i.kind === "sector")
                   return (
                     <tr key={i.id} className="bg-sector">
-                      <td className="sticky left-0 z-10 max-w-44 break-words bg-sector px-3 py-2 text-base font-semibold text-sector-foreground sm:max-w-[360px]" colSpan={1}>{i.name}</td>
+                      <td className="sticky left-0 z-10 max-w-44 break-words bg-sector px-3 py-1 font-semibold text-sector-foreground sm:max-w-[360px]" colSpan={1}>{i.name}</td>
                       <td colSpan={visibleMonths.length + 5} className="bg-sector" />
                     </tr>
                   );
@@ -368,7 +368,7 @@ function Dashboard() {
                 const total = computed?.totals.get(i.id) ?? null;
                 return (
                   <tr key={i.id} onClick={() => setSelected(i.id === selected ? null : i.id)} className={`group cursor-pointer border-t border-border ${active ? "bg-highlight" : isGroup ? "bg-muted" : "hover:bg-accent/60"}`}>
-                    <td className={`sticky left-0 z-10 max-w-44 break-words px-3 py-1.5 sm:max-w-[360px] ${active ? "bg-highlight" : isGroup ? "bg-muted" : "bg-card group-hover:bg-accent"} ${i.bold || isGroup ? "font-semibold" : ""}`} style={{ paddingLeft: 12 + i.indent * 18 }}>
+                    <td className={`sticky left-0 z-10 max-w-44 break-words px-3 py-0.5 sm:max-w-[360px] ${active ? "bg-highlight" : isGroup ? "bg-muted" : "bg-card group-hover:bg-accent"} ${i.bold || isGroup ? "font-semibold" : ""}`} style={{ paddingLeft: 12 + i.indent * 18 }}>
                       <span className="flex items-center justify-between gap-2">
                         <span className="min-w-0">{i.name}</span>
                         <button aria-label="Editar indicador" className="shrink-0 opacity-0 group-hover:opacity-100" onClick={(e) => { e.stopPropagation(); setDialog({ mode: "edit", id: i.id, draft: draftFrom(i) }); }}>
@@ -380,24 +380,24 @@ function Dashboard() {
                       const v = get(i.id, m);
                       const isEditing = editing?.id === i.id && editing.month === m;
                       return (
-                        <td key={m} className={`whitespace-nowrap px-3 py-1.5 text-right tabular-nums ${i.bold ? "font-semibold" : ""}`}
+                        <td key={m} className={`indicator-value whitespace-nowrap px-1.5 py-0.5 text-right tabular-nums ${i.bold ? "font-bold" : "font-semibold"}`}
                           title={v?.formula ? `Fórmula: ${v.formula}` : "Clique duas vezes para editar"}
                           onDoubleClick={() => setEditing({ id: i.id, month: m, text: v?.formula ?? (v?.num != null ? toEditString(v.num, i.unit) : v?.text ?? "") })}>
                           {isEditing ? (
-                            <input autoFocus className="w-24 rounded border border-ring bg-background px-1 text-right" value={editing.text}
+                            <input autoFocus className="w-full min-w-24 rounded border border-ring bg-background px-1 text-right" size={1} value={editing.text}
                               onChange={(e) => setEditing({ ...editing, text: e.target.value })}
                               onKeyDown={(e) => {
                                 if (e.key === "Enter") { saveCell.mutate({ ind: i, month: m, text: editing.text }); setEditing(null); }
                                 if (e.key === "Escape") setEditing(null);
                               }}
                               onBlur={() => { saveCell.mutate({ ind: i, month: m, text: editing.text }); setEditing(null); }} />
-                          ) : v?.num != null ? <span className="inline-flex items-center gap-1.5">{formatValue(v.num, i.unit, i.decimals)}{!isGroup && <Dot s={goalStatus(v.num, goalAt(i.id, m))} />}</span> : (v?.text ?? "")}
+                          ) : v?.num != null ? <span className="inline-flex items-center gap-1">{formatValue(v.num, i.unit, i.decimals)}{!isGroup && <Dot s={goalStatus(v.num, goalAt(i.id, m))} />}</span> : (v?.text ?? "")}
                         </td>
                       );
                     })}
-                    <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-muted-foreground">{total !== null ? formatValue(total, i.unit, i.decimals) : ""}</td>
-                    {(["rmr", "rid", "rgr"] as const).map((k) => <td key={k} className="px-2 py-1.5 text-center text-xs text-muted-foreground">{isGroup ? "" : i[k] ? "Sim" : "Não"}</td>)}
-                    <td className="whitespace-nowrap px-3 py-1.5 text-xs text-muted-foreground">{i.companies.join(" / ")}</td>
+                    <td className="indicator-value whitespace-nowrap px-1.5 py-0.5 text-right font-semibold tabular-nums">{total !== null ? formatValue(total, i.unit, i.decimals) : ""}</td>
+                    {(["rmr", "rid", "rgr"] as const).map((k) => <td key={k} className="px-2 py-0.5 text-center text-muted-foreground">{isGroup ? "" : i[k] ? "Sim" : "Não"}</td>)}
+                    <td className="whitespace-nowrap px-3 py-0.5 text-muted-foreground">{i.companies.join(" / ")}</td>
                   </tr>
                 );
               })}
@@ -430,5 +430,5 @@ function Dashboard() {
 const STATUS_BG: Record<Status, string> = { green: "bg-goal-green", yellow: "bg-goal-yellow", red: "bg-goal-red", none: "bg-goal-none" };
 const STATUS_LABEL: Record<Status, string> = { green: "meta atingida", yellow: "próximo da meta", red: "fora da meta", none: "sem meta" };
 function Dot({ s }: { s: Status }) {
-  return <span aria-label={STATUS_LABEL[s]} title={STATUS_LABEL[s]} className={`inline-block h-2 w-2 shrink-0 rounded-full ${STATUS_BG[s]}`} />;
+  return <span aria-label={STATUS_LABEL[s]} title={STATUS_LABEL[s]} className={`inline-block h-[0.45em] min-h-2 w-[0.45em] min-w-2 shrink-0 rounded-full ${STATUS_BG[s]}`} />;
 }

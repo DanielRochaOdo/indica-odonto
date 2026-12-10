@@ -150,6 +150,19 @@
   --sidebar-ring: oklch(0.551 0.027 264.364);
 }
 
+@layer components {
+  /* Larger type and compact cells keep the dashboard readable from a distance. */
+  .indicator-table {
+    font-size: clamp(1rem, 1vw, 1.5rem);
+    line-height: 1.15;
+  }
+
+  .indicator-table .indicator-value {
+    font-size: clamp(1.25rem, 1.25vw, 2rem);
+    line-height: 1.1;
+  }
+}
+
 @layer base {
   * {
     border-color: var(--color-border);
