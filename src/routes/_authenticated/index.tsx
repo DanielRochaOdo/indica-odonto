@@ -224,17 +224,17 @@ function Dashboard() {
   const draftFrom = (i: Indicator): IndicatorDraft => ({ kind: i.kind, name: i.name, sector: i.sector, grp: i.grp, bold: i.bold, indent: i.indent, unit: i.unit, decimals: i.decimals, companies: i.companies, rmr: i.rmr, rid: i.rid, rgr: i.rgr });
 
   return (
-    <div className="min-h-screen bg-background">
-      <header className="border-b border-border bg-card">
-        <div className="mx-auto flex max-w-[1600px] flex-wrap items-end justify-between gap-4 px-6 py-5">
-          <div className="flex items-center gap-3">
+    <div className="min-h-screen bg-background lg:flex lg:h-dvh lg:flex-col">
+      <header className="shrink-0 border-b border-border bg-card">
+        <div className="flex w-full min-w-0 flex-wrap items-end justify-between gap-4 px-3 py-4 sm:px-6">
+          <div className="flex min-w-0 items-center gap-3">
             <img src="/logoOdontoart.png" alt="Odontoart Planos Odontológicos" className="h-12 w-[120px] shrink-0 object-cover object-center" />
-            <div>
+            <div className="min-w-0">
               <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">RID Geral</p>
-              <h1 className="text-2xl font-semibold tracking-tight">Indicadores de Gestão · Odontoart &amp; New Odonto</h1>
+              <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Indicadores de Gestão · Odontoart &amp; New Odonto</h1>
             </div>
           </div>
-          <div className="flex gap-2">
+          <div className="flex min-w-0 flex-wrap gap-2">
             <Button variant="outline" size="sm" onClick={toggleTheme} aria-label={`Ativar tema ${theme === "light" ? "escuro" : "claro"}`} title={`Ativar tema ${theme === "light" ? "escuro" : "claro"}`}>
               {theme === "light" ? <Moon className="mr-1 h-4 w-4" /> : <Sun className="mr-1 h-4 w-4" />}
               {theme === "light" ? "Tema escuro" : "Tema claro"}
@@ -255,7 +255,7 @@ function Dashboard() {
             <Button size="sm" onClick={() => setDialog({ mode: "new", draft: { ...EMPTY_DRAFT, sector: sel?.sector ?? "", grp: sel?.grp ?? null, companies: sel?.companies ?? [] } })}><Plus className="mr-1 h-4 w-4" />Novo indicador</Button>
           </div>
         </div>
-        <div className="mx-auto flex max-w-[1600px] flex-wrap gap-2 px-6 pb-4">
+        <div className="flex w-full flex-wrap gap-2 px-3 pb-4 sm:px-6">
           <MultiSelect label="Setor" options={sectors.map((s) => ({ value: s, label: s }))} value={fSector} onChange={setFSector} />
           <MultiSelect label="Ano" options={years.map((y) => ({ value: y, label: y }))} value={fYear} onChange={setFYear} />
           <MultiSelect label="Mês" options={MONTH_NAMES.map((n, k) => ({ value: String(k + 1), label: n }))} value={fMonth} onChange={setFMonth} />
@@ -264,18 +264,18 @@ function Dashboard() {
         </div>
       </header>
 
-      <main className="mx-auto grid max-w-[1600px] gap-6 px-6 py-6">
-        <section className="sticky top-0 z-30 grid gap-4 bg-background/95 py-2 backdrop-blur lg:h-[420px] lg:grid-cols-[320px_1fr]">
-          <div className="overflow-auto rounded-lg border border-border bg-card p-5">
-            {sel && kpi ? (
-              <>
+      <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4 px-3 py-4 sm:px-6 lg:min-h-0 lg:flex-1 lg:grid-rows-[auto_minmax(12rem,1fr)_auto]">
+        <section aria-label="Resumo do indicador" className="grid min-w-0 gap-3 lg:grid-cols-[320px_minmax(0,1fr)]">
+          {sel && kpi ? (
+            <>
+              <div className="min-w-0 break-words rounded-lg border border-border bg-card p-4">
                 <p className="text-xs uppercase tracking-wider text-muted-foreground">{sel.sector}{sel.grp ? ` · ${sel.grp}` : ""}</p>
                 <h2 className="mt-1 font-medium leading-snug">{sel.name}</h2>
-                <div className="mt-4">
+                <div className="mt-3">
                   <p className="text-xs text-muted-foreground">Valor atual {kpi.month ? `(${monthLabel(kpi.month)})` : ""}</p>
                   <p className="text-3xl font-semibold tabular-nums">{kpi.cur !== null ? formatValue(kpi.cur, sel.unit, sel.decimals) : "—"}</p>
                 </div>
-                <div className="mt-3">
+                <div className="mt-2">
                   <p className="text-xs text-muted-foreground">Variação vs. mês anterior {kpi.prevMonth ? `(${monthLabel(kpi.prevMonth)})` : ""}</p>
                   {kpi.varPct === null ? (
                     <p className="flex items-center gap-1 text-lg text-muted-foreground"><Minus className="h-4 w-4" />sem base válida</p>
@@ -286,7 +286,7 @@ function Dashboard() {
                     </p>
                   )}
                 </div>
-                <div className="mt-4">
+                <div className="mt-3">
                   <p className="text-xs text-muted-foreground">Meta {kpiGoal ? `(${DIRECTIONS.find((x) => x.value === kpiGoal.direction)?.symbol} ${formatValue(kpiGoal.target, sel.unit, sel.decimals)})` : ""}</p>
                   {kpiGoal ? (
                     <>
@@ -297,47 +297,43 @@ function Dashboard() {
                     </>
                   ) : <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground"><Dot s="none" />sem meta cadastrada</p>}
                 </div>
-                <div className="mt-5 flex flex-wrap gap-2">
-                  <Button variant="outline" size="sm" onClick={() => setDialog({ mode: "edit", id: sel.id, draft: draftFrom(sel) })}><Pencil className="mr-1 h-3.5 w-3.5" />Editar</Button>
-                  <Button variant="outline" size="sm" onClick={() => setToDelete(sel)}><Trash2 className="mr-1 h-3.5 w-3.5" />Excluir</Button>
-                  <Button variant="outline" size="sm" onClick={() => setGoalsFor(sel)}><Target className="mr-1 h-3.5 w-3.5" />Metas</Button>
+                <div className="mt-3 flex flex-wrap gap-1">
+                  <Button variant="outline" size="sm" className="shrink-0 px-2" onClick={() => setDialog({ mode: "edit", id: sel.id, draft: draftFrom(sel) })}><Pencil className="mr-1 h-3.5 w-3.5 shrink-0" />Editar</Button>
+                  <Button variant="outline" size="sm" className="shrink-0 px-2" onClick={() => setToDelete(sel)}><Trash2 className="mr-1 h-3.5 w-3.5 shrink-0" />Excluir</Button>
+                  <Button variant="outline" size="sm" className="shrink-0 px-2" onClick={() => setGoalsFor(sel)}><Target className="mr-1 h-3.5 w-3.5 shrink-0" />Metas</Button>
                 </div>
-              </>
-            ) : (
-              <p className="text-sm text-muted-foreground">Clique em um indicador na tabela para ver o valor atual, a variação e a evolução mensal.</p>
-            )}
-          </div>
-          <div className="rounded-lg border border-border bg-card p-4">
-            <div className="h-64">
-              {sel ? (
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={chartData} margin={{ left: 10, right: 20, top: 10 }}>
-                    <CartesianGrid stroke="var(--border)" vertical={false} />
-                    <XAxis dataKey="month" tick={{ fontSize: 12, fill: "var(--muted-foreground)" }} />
-                    <YAxis width={90} tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} tickFormatter={(v) => formatValue(v, sel.unit, sel.unit === "percentual" ? 0 : sel.decimals)} />
-                    <Tooltip formatter={(v: number) => formatValue(v, sel.unit, sel.decimals)} contentStyle={{ backgroundColor: "var(--card)", borderColor: "var(--border)", color: "var(--foreground)" }} labelStyle={{ color: "var(--foreground)" }} itemStyle={{ color: "var(--foreground)" }} />
-                    <Line type="monotone" dataKey="value" name={sel.name} stroke="var(--primary)" strokeWidth={2} dot={{ r: 3 }} connectNulls={false} />
-                    <Line type="stepAfter" dataKey="goal" name="Meta" stroke="var(--muted-foreground)" strokeWidth={1.5} strokeDasharray="5 4" dot={false} connectNulls={false} />
-                  </LineChart>
-                </ResponsiveContainer>
-              ) : (
-                <div className="flex h-full items-center justify-center text-sm text-muted-foreground">Selecione um indicador para ver o gráfico</div>
-              )}
-            </div>
-          </div>
+              </div>
+              <div className="relative min-h-64 min-w-0 rounded-lg border border-border bg-card">
+                <div className="absolute inset-3 sm:inset-4">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={chartData} margin={{ left: 10, right: 20, top: 10 }}>
+                      <CartesianGrid stroke="var(--border)" vertical={false} />
+                      <XAxis dataKey="month" tick={{ fontSize: 12, fill: "var(--muted-foreground)" }} />
+                      <YAxis width={90} tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} tickFormatter={(v) => formatValue(v, sel.unit, sel.unit === "percentual" ? 0 : sel.decimals)} />
+                      <Tooltip formatter={(v: number) => formatValue(v, sel.unit, sel.decimals)} contentStyle={{ backgroundColor: "var(--card)", borderColor: "var(--border)", color: "var(--foreground)" }} labelStyle={{ color: "var(--foreground)" }} itemStyle={{ color: "var(--foreground)" }} />
+                      <Line type="monotone" dataKey="value" name={sel.name} stroke="var(--primary)" strokeWidth={2} dot={{ r: 3 }} connectNulls={false} />
+                      <Line type="stepAfter" dataKey="goal" name="Meta" stroke="var(--muted-foreground)" strokeWidth={1.5} strokeDasharray="5 4" dot={false} connectNulls={false} />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            </>
+          ) : (
+            <p className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground lg:col-span-2">Clique em um indicador na tabela para ver o valor atual, a variação e a evolução mensal.</p>
+          )}
         </section>
 
-        <section className="overflow-auto rounded-lg border border-border bg-card" style={{ maxHeight: "75vh" }}>
+        <section aria-label="Tabela de indicadores" tabIndex={0} className="max-h-[75dvh] min-w-0 overflow-auto rounded-lg border border-border bg-card lg:max-h-none">
           <table className="w-full border-collapse text-sm">
-            <thead className="sticky top-0 z-20 bg-secondary">
+            <thead className="bg-secondary">
               <tr>
-                <th className="sticky left-0 z-30 min-w-[360px] bg-secondary px-3 py-2 text-left font-medium">Indicador</th>
-                {visibleMonths.map((m) => <th key={m} className="min-w-[110px] px-3 py-2 text-right font-medium">{monthLabel(m)}</th>)}
-                <th className="min-w-[120px] px-3 py-2 text-right font-medium">Total 2026</th>
-                <th className="px-2 py-2 text-center font-medium">RMR</th>
-                <th className="px-2 py-2 text-center font-medium">RID</th>
-                <th className="px-2 py-2 text-center font-medium">RGR</th>
-                <th className="px-3 py-2 text-left font-medium">Empresa</th>
+                <th className="sticky left-0 top-0 z-30 min-w-44 bg-secondary px-3 py-2 text-left font-medium sm:min-w-[360px]">Indicador</th>
+                {visibleMonths.map((m) => <th key={m} className="sticky top-0 z-20 min-w-[110px] bg-secondary px-3 py-2 text-right font-medium">{monthLabel(m)}</th>)}
+                <th className="sticky top-0 z-20 min-w-[120px] bg-secondary px-3 py-2 text-right font-medium">Total 2026</th>
+                <th className="sticky top-0 z-20 bg-secondary px-2 py-2 text-center font-medium">RMR</th>
+                <th className="sticky top-0 z-20 bg-secondary px-2 py-2 text-center font-medium">RID</th>
+                <th className="sticky top-0 z-20 bg-secondary px-2 py-2 text-center font-medium">RGR</th>
+                <th className="sticky top-0 z-20 bg-secondary px-3 py-2 text-left font-medium">Empresa</th>
               </tr>
             </thead>
             <tbody>
@@ -348,7 +344,7 @@ function Dashboard() {
                 if (i.kind === "sector")
                   return (
                     <tr key={i.id} className="bg-sector">
-                      <td className="sticky left-0 z-10 bg-sector px-3 py-2 text-base font-semibold text-sector-foreground" colSpan={1}>{i.name}</td>
+                      <td className="sticky left-0 z-10 max-w-44 break-words bg-sector px-3 py-2 text-base font-semibold text-sector-foreground sm:max-w-[360px]" colSpan={1}>{i.name}</td>
                       <td colSpan={visibleMonths.length + 5} className="bg-sector" />
                     </tr>
                   );
@@ -357,10 +353,10 @@ function Dashboard() {
                 const total = computed?.totals.get(i.id) ?? null;
                 return (
                   <tr key={i.id} onClick={() => setSelected(i.id === selected ? null : i.id)} className={`group cursor-pointer border-t border-border ${active ? "bg-highlight" : isGroup ? "bg-muted" : "hover:bg-accent/60"}`}>
-                    <td className={`sticky left-0 z-10 px-3 py-1.5 ${active ? "bg-highlight" : isGroup ? "bg-muted" : "bg-card group-hover:bg-accent"} ${i.bold || isGroup ? "font-semibold" : ""}`} style={{ paddingLeft: 12 + i.indent * 18 }}>
+                    <td className={`sticky left-0 z-10 max-w-44 break-words px-3 py-1.5 sm:max-w-[360px] ${active ? "bg-highlight" : isGroup ? "bg-muted" : "bg-card group-hover:bg-accent"} ${i.bold || isGroup ? "font-semibold" : ""}`} style={{ paddingLeft: 12 + i.indent * 18 }}>
                       <span className="flex items-center justify-between gap-2">
-                        <span>{i.name}</span>
-                        <button aria-label="Editar indicador" className="opacity-0 group-hover:opacity-100" onClick={(e) => { e.stopPropagation(); setDialog({ mode: "edit", id: i.id, draft: draftFrom(i) }); }}>
+                        <span className="min-w-0">{i.name}</span>
+                        <button aria-label="Editar indicador" className="shrink-0 opacity-0 group-hover:opacity-100" onClick={(e) => { e.stopPropagation(); setDialog({ mode: "edit", id: i.id, draft: draftFrom(i) }); }}>
                           <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
                         </button>
                       </span>
