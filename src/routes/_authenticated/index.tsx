@@ -8,6 +8,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { compute, loadAll, type Indicator } from "@/lib/data";
 import { formatValue, monthLabel, MONTH_NAMES, parseInput, toEditString, variation } from "@/lib/format";
 import { MultiSelect } from "@/components/MultiSelect";
+import { CellEditor } from "@/components/CellEditor";
 import { useAutoHideToolbar } from "@/hooks/use-auto-hide-toolbar";
 import { IndicatorDialog, type IndicatorDraft } from "@/components/IndicatorDialog";
 import { Button } from "@/components/ui/button";
@@ -364,7 +365,7 @@ function Dashboard() {
                     </tr>
                   );
                 const isGroup = i.kind === "group";
-                const active = i.id === selected;
+                const active = i.id === (editing?.id ?? selected);
                 const total = computed?.totals.get(i.id) ?? null;
                 return (
                   <tr key={i.id} onClick={() => setSelected(i.id === selected ? null : i.id)} className={`group cursor-pointer border-t border-border ${active ? "bg-highlight" : isGroup ? "bg-muted" : "hover:bg-accent/60"}`}>
@@ -380,18 +381,27 @@ function Dashboard() {
                       const v = get(i.id, m);
                       const isEditing = editing?.id === i.id && editing.month === m;
                       return (
-                        <td key={m} className={`indicator-value whitespace-nowrap px-1.5 py-0.5 text-right tabular-nums ${i.bold ? "font-bold" : "font-semibold"}`}
+                        <td key={m} className={`indicator-value relative whitespace-nowrap px-1.5 py-0.5 text-right tabular-nums ${i.bold ? "font-bold" : "font-semibold"}`}
                           title={v?.formula ? `Fórmula: ${v.formula}` : "Clique duas vezes para editar"}
-                          onDoubleClick={() => setEditing({ id: i.id, month: m, text: v?.formula ?? (v?.num != null ? toEditString(v.num, i.unit) : v?.text ?? "") })}>
-                          {isEditing ? (
-                            <input autoFocus className="w-full min-w-24 rounded border border-ring bg-background px-1 text-right" size={1} value={editing.text}
-                              onChange={(e) => setEditing({ ...editing, text: e.target.value })}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") { saveCell.mutate({ ind: i, month: m, text: editing.text }); setEditing(null); }
-                                if (e.key === "Escape") setEditing(null);
-                              }}
-                              onBlur={() => { saveCell.mutate({ ind: i, month: m, text: editing.text }); setEditing(null); }} />
-                          ) : v?.num != null ? <span className="inline-flex items-center gap-1">{formatValue(v.num, i.unit, i.decimals)}{!isGroup && <Dot s={goalStatus(v.num, goalAt(i.id, m))} />}</span> : (v?.text ?? "")}
+                          // Row selection adds/removes the summary above the table. Keep both
+                          // clicks of an edit inside this cell so its position stays fixed.
+                          onClick={(e) => e.stopPropagation()}
+                          onDoubleClick={(e) => {
+                            e.stopPropagation();
+                            if (!isEditing) setEditing({ id: i.id, month: m, text: v?.formula ?? (v?.num != null ? toEditString(v.num, i.unit) : v?.text ?? "") });
+                          }}>
+                          {/* Preserve the cell's dimensions while the editor overlays its value. */}
+                          <span className={isEditing ? "invisible" : undefined} aria-hidden={isEditing || undefined}>
+                            {v?.num != null ? <span className="inline-flex items-center gap-1">{formatValue(v.num, i.unit, i.decimals)}{!isGroup && <Dot s={goalStatus(v.num, goalAt(i.id, m))} />}</span> : (v?.text ?? "")}
+                          </span>
+                          {isEditing && (
+                            <CellEditor
+                              initialValue={editing.text}
+                              label={`Editar ${i.name} em ${monthLabel(m)}`}
+                              onSave={(text) => { saveCell.mutate({ ind: i, month: m, text }); setEditing(null); }}
+                              onCancel={() => setEditing(null)}
+                            />
+                          )}
                         </td>
                       );
                     })}
