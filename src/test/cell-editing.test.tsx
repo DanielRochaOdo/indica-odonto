@@ -18,6 +18,18 @@ vi.mock("@/integrations/supabase/client", () => ({
   supabase: { from: () => ({ upsert, delete: remove }) },
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+// jsdom has no layout; give the real chart a fixed container size for rendering.
+vi.mock("recharts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("recharts")>();
+  return {
+    ...actual,
+    ResponsiveContainer: ({ children }: { children: React.ReactNode }) => (
+      <actual.ResponsiveContainer width={600} height={240}>
+        {children as React.ReactElement}
+      </actual.ResponsiveContainer>
+    ),
+  };
+});
 
 const month = "2026-11-01";
 const indicator: Indicator = {
@@ -72,6 +84,14 @@ function doubleClick(cell: HTMLElement) {
 }
 
 beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe = vi.fn();
+      unobserve = vi.fn();
+      disconnect = vi.fn();
+    },
+  );
   upsert.mockResolvedValue({ error: null });
   remove.mockReturnValue({ eq });
   eq.mockReturnValue({
@@ -81,21 +101,26 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.clearAllMocks();
 });
 
 describe("Editing dashboard cells", () => {
-  it("does not move the table by selecting a row on the first click of an edit", () => {
+  it("selects a value on the first click and keeps that selection through a double-click", () => {
     const { secondCell } = setup();
+    const summary = screen.getByRole("region", { name: "Resumo do indicador" });
+    expect(within(summary).getByRole("button", { name: "Ver gráfico" })).toBeDisabled();
     fireEvent.click(secondCell, { detail: 1 });
-    expect(screen.queryByRole("region", { name: "Resumo do indicador" })).not.toBeInTheDocument();
+    expect(within(summary).getByRole("heading")).toHaveTextContent("Segundo indicador");
+    expect(within(summary).getByRole("button", { name: "Ver gráfico" })).toBeEnabled();
     fireEvent.click(secondCell, { detail: 2 });
     fireEvent.doubleClick(secondCell);
     expect(within(secondCell).getByRole("textbox")).toHaveFocus();
+    expect(within(summary).getByRole("heading")).toHaveTextContent("Segundo indicador");
   });
 
-  it("keeps the selected summary when editing and clicking inside another row", () => {
+  it("selects the edited indicator without resetting the draft on input clicks", () => {
     const { firstRow, secondCell } = setup();
     fireEvent.click(within(firstRow).getByText("Primeiro indicador"));
     doubleClick(secondCell);
@@ -105,7 +130,40 @@ describe("Editing dashboard cells", () => {
     expect(input).toHaveValue("0,13");
     expect(
       within(screen.getByRole("region", { name: "Resumo do indicador" })).getByRole("heading"),
-    ).toHaveTextContent("Primeiro indicador");
+    ).toHaveTextContent("Segundo indicador");
+  });
+
+  it("opens the chart after selecting a value and keeps it open when selecting another row", () => {
+    const { firstCell, secondCell, firstRow, secondRow } = setup();
+    fireEvent.click(firstCell);
+    expect(firstRow).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Ver gráfico" }));
+    expect(screen.getByRole("button", { name: "Ocultar gráfico" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    expect(document.getElementById("indicator-analysis")).toBeInTheDocument();
+    fireEvent.click(secondCell);
+    expect(firstRow).toHaveAttribute("aria-selected", "false");
+    expect(secondRow).toHaveAttribute("aria-selected", "true");
+    expect(
+      within(screen.getByRole("region", { name: "Resumo do indicador" })).getByRole("heading"),
+    ).toHaveTextContent("Segundo indicador");
+    expect(screen.getByRole("button", { name: "Ocultar gráfico" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    doubleClick(secondCell);
+    expect(within(secondCell).getByRole("textbox")).toHaveFocus();
+    expect(document.getElementById("indicator-analysis")).toBeInTheDocument();
+  });
+
+  it("keeps the indicator selected when its name is clicked repeatedly", () => {
+    const { firstRow } = setup();
+    const name = within(firstRow).getByText("Primeiro indicador");
+    doubleClick(name);
+    expect(firstRow).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("button", { name: "Ver gráfico" })).toBeEnabled();
   });
 
   it("saves Enter once to the intended indicator and month", async () => {

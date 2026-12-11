@@ -179,7 +179,7 @@ function Dashboard() {
       const { error } = await supabase.from("indicators").delete().eq("id", id);
       if (error) throw error;
     },
-    onSuccess: () => { refresh(); setToDelete(null); setSelected(null); toast.success("Indicador excluído"); },
+    onSuccess: () => { refresh(); setToDelete(null); setSelected(null); setShowChart(false); toast.success("Indicador excluído"); },
     onError: (e: Error) => toast.error("Erro: " + e.message),
   });
 
@@ -268,23 +268,26 @@ function Dashboard() {
       </header>
 
       <main className="flex w-full min-w-0 flex-col gap-2 p-3 lg:min-h-0 lg:flex-1">
-        {sel && kpi && (
-          <section aria-label="Resumo do indicador" className="min-w-0 space-y-2">
-            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border bg-card px-3 py-1.5">
-              <h2 className="w-full min-w-0 truncate text-xs font-medium sm:w-auto sm:flex-1 sm:text-sm" title={sel.name}>{sel.name}</h2>
-              <span className="text-sm font-semibold tabular-nums">{kpi.cur !== null ? formatValue(kpi.cur, sel.unit, sel.decimals) : "—"}</span>
-              <div className="flex gap-1">
-                <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Editar indicador selecionado" title="Editar indicador" onClick={() => setDialog({ mode: "edit", id: sel.id, draft: draftFrom(sel) })}><Pencil /></Button>
-                <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Metas do indicador selecionado" title="Metas" onClick={() => setGoalsFor(sel)}><Target /></Button>
-                <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Excluir indicador selecionado" title="Excluir indicador" onClick={() => setToDelete(sel)}><Trash2 /></Button>
+          {/* Keep the summary's space reserved so selecting a value cannot move the
+              table between the two clicks that start editing. */}
+          <section aria-label="Resumo do indicador" className="min-w-0 shrink-0 space-y-2">
+            <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-lg border border-border bg-card px-3 py-1.5 sm:flex">
+              <h2 className="col-span-2 min-w-0 truncate text-xs font-medium leading-5 sm:flex-1 sm:text-sm" title={sel?.name}>{sel?.name ?? "Selecione um indicador para ver o gráfico"}</h2>
+              <span className="min-w-0 truncate text-sm font-semibold tabular-nums sm:max-w-44" title={sel && kpi?.cur != null ? formatValue(kpi.cur, sel.unit, sel.decimals) : undefined}>{sel && kpi?.cur != null ? formatValue(kpi.cur, sel.unit, sel.decimals) : "—"}</span>
+              <div className="flex shrink-0 items-center gap-3">
+                <div className="flex gap-1">
+                  <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Editar indicador selecionado" title="Editar indicador" disabled={!sel} onClick={() => sel && setDialog({ mode: "edit", id: sel.id, draft: draftFrom(sel) })}><Pencil /></Button>
+                  <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Metas do indicador selecionado" title="Metas" disabled={!sel} onClick={() => setGoalsFor(sel)}><Target /></Button>
+                  <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Excluir indicador selecionado" title="Excluir indicador" disabled={!sel} onClick={() => setToDelete(sel)}><Trash2 /></Button>
+                </div>
+                <Button variant="ghost" size="sm" className="h-7 px-2" disabled={!sel} aria-expanded={!!sel && showChart} aria-controls="indicator-analysis" onClick={() => setShowChart((open) => !open)}>
+                  {showChart && sel ? <ChevronUp /> : <ChartNoAxesCombined />}{showChart && sel ? "Ocultar gráfico" : "Ver gráfico"}
+                </Button>
               </div>
-              <Button variant="ghost" size="sm" className="h-7 px-2" aria-expanded={showChart} aria-controls="indicator-analysis" onClick={() => setShowChart((open) => !open)}>
-                {showChart ? <ChevronUp /> : <ChartNoAxesCombined />}{showChart ? "Ocultar gráfico" : "Ver gráfico"}
-              </Button>
             </div>
-            {showChart && (
-              <div id="indicator-analysis" className="grid min-w-0 gap-2 lg:grid-cols-[320px_minmax(0,1fr)]">
-                <div className="min-w-0 break-words rounded-lg border border-border bg-card p-4">
+            {sel && kpi && showChart && (
+              <div id="indicator-analysis" className="grid h-[32rem] min-w-0 grid-rows-[minmax(0,1fr)_minmax(0,1fr)] gap-2 lg:h-72 lg:grid-cols-[320px_minmax(0,1fr)] lg:grid-rows-1">
+                <div className="min-h-0 min-w-0 overflow-y-auto break-words rounded-lg border border-border bg-card p-4">
                   <p className="text-xs uppercase tracking-wider text-muted-foreground">{sel.sector}{sel.grp ? ` · ${sel.grp}` : ""}</p>
                   <div className="mt-3">
                     <p className="text-xs text-muted-foreground">Valor atual {kpi.month ? `(${monthLabel(kpi.month)})` : ""}</p>
@@ -313,7 +316,7 @@ function Dashboard() {
                     ) : <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground"><Dot s="none" />sem meta cadastrada</p>}
                   </div>
                 </div>
-                <div className="relative min-h-48 min-w-0 rounded-lg border border-border bg-card">
+                <div className="relative min-h-0 min-w-0 rounded-lg border border-border bg-card">
                   <div className="absolute inset-3 sm:inset-4">
                     <ResponsiveContainer width="100%" height="100%">
                       <LineChart data={chartData} margin={{ left: 10, right: 20, top: 10 }}>
@@ -330,7 +333,6 @@ function Dashboard() {
               </div>
             )}
           </section>
-        )}
 
         <section ref={scrollRef} aria-label="Tabela de indicadores" tabIndex={0} className="max-h-[75dvh] min-h-48 min-w-0 flex-1 overflow-auto rounded-lg border border-border bg-card lg:max-h-none">
           <table className="indicator-table w-full border-collapse">
@@ -368,7 +370,7 @@ function Dashboard() {
                 const active = i.id === (editing?.id ?? selected);
                 const total = computed?.totals.get(i.id) ?? null;
                 return (
-                  <tr key={i.id} onClick={() => setSelected(i.id === selected ? null : i.id)} className={`group cursor-pointer border-t border-border ${active ? "bg-highlight" : isGroup ? "bg-muted" : "hover:bg-accent/60"}`}>
+                  <tr key={i.id} onClick={() => setSelected(i.id)} aria-selected={active} className={`group cursor-pointer border-t border-border ${active ? "bg-highlight" : isGroup ? "bg-muted" : "hover:bg-accent/60"}`}>
                     <td className={`sticky left-0 z-10 max-w-44 break-words px-3 py-0.5 sm:max-w-[360px] ${active ? "bg-highlight" : isGroup ? "bg-muted" : "bg-card group-hover:bg-accent"} ${i.bold || isGroup ? "font-semibold" : ""}`} style={{ paddingLeft: 12 + i.indent * 18 }}>
                       <span className="flex items-center justify-between gap-2">
                         <span className="min-w-0">{i.name}</span>
@@ -383,11 +385,9 @@ function Dashboard() {
                       return (
                         <td key={m} className={`indicator-value relative whitespace-nowrap px-1.5 py-0.5 text-right tabular-nums ${i.bold ? "font-bold" : "font-semibold"}`}
                           title={v?.formula ? `Fórmula: ${v.formula}` : "Clique duas vezes para editar"}
-                          // Row selection adds/removes the summary above the table. Keep both
-                          // clicks of an edit inside this cell so its position stays fixed.
-                          onClick={(e) => e.stopPropagation()}
                           onDoubleClick={(e) => {
                             e.stopPropagation();
+                            setSelected(i.id);
                             if (!isEditing) setEditing({ id: i.id, month: m, text: v?.formula ?? (v?.num != null ? toEditString(v.num, i.unit) : v?.text ?? "") });
                           }}>
                           {/* Preserve the cell's dimensions while the editor overlays its value. */}
