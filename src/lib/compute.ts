@@ -37,7 +37,7 @@ const result = (value: Evaluation["value"], issue: CalculationError | null = nul
 });
 
 /** Business calculations only: identifiers, measurements and calendar periods. */
-export function compute(data: IndicatorData): Computed {
+function calculator(data: IndicatorData) {
   const byId = new Map(data.indicators.map((indicator) => [indicator.id, indicator]));
   if (byId.size !== data.indicators.length)
     throw new Error("Há indicadores com identificadores duplicados.");
@@ -321,6 +321,18 @@ export function compute(data: IndicatorData): Computed {
       active.delete(key);
     }
   }
+  return { calculate, years };
+}
+
+/** Evaluate only the requested month and the results it depends on. */
+export function computeMonth(data: IndicatorData, indicatorId: string, month: string): ComputedValue {
+  if (!data.indicators.some((indicator) => indicator.id === indicatorId) || !data.periods.some((period) => period.month === month))
+    throw new Error("O indicador ou o mês não está disponível para apuração.");
+  return calculator(data).calculate(indicatorId, "monthly", month);
+}
+
+export function compute(data: IndicatorData): Computed {
+  const { calculate, years } = calculator(data);
   const values = new Map<string, ComputedValue>(),
     totals = new Map<string, ComputedValue>();
   const issues: CalculationError[] = [];

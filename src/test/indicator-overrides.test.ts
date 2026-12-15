@@ -1,23 +1,61 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { saveIndicatorOverride } from "@/lib/indicator-overrides";
-import { compute } from "@/lib/compute";
+import { loadOverrideEditor, saveIndicatorOverride } from "@/lib/indicator-overrides";
+import { compute, computeMonth } from "@/lib/compute";
 import { prepareRule } from "@/lib/rule-input";
 import type { IndicatorValueOverride } from "@/lib/indicators";
 import { dataset, indicator, measurement, rule, source } from "./indicator-fixtures";
 
-const db = vi.hoisted(() => ({ from: vi.fn(), insert: vi.fn(), update: vi.fn(), delete: vi.fn(), eq: vi.fn(), select: vi.fn(), single: vi.fn(), maybeSingle: vi.fn() }));
+const db = vi.hoisted(() => ({ from: vi.fn(), insert: vi.fn(), update: vi.fn(), delete: vi.fn(), eq: vi.fn(), select: vi.fn(), abortSignal: vi.fn(), single: vi.fn(), maybeSingle: vi.fn() }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: db }));
 const actor = "00000000-0000-4000-8000-000000000001";
 const initial: IndicatorValueOverride = { indicator_id: actor, month: "2026-01-01", num_value: 0.125, text_value: null, created_at: "2026-12-15T12:00:00Z", updated_at: "2026-12-15T12:00:00Z", created_by: actor, updated_by: actor };
 const target = indicator(actor, { unit: "percentual" });
 beforeEach(() => {
   vi.resetAllMocks();
-  for (const key of ["from", "insert", "update", "delete", "eq", "select"] as const) db[key].mockReturnValue(db);
+  for (const key of ["from", "insert", "update", "delete", "eq", "select", "abortSignal"] as const) db[key].mockReturnValue(db);
   db.single.mockResolvedValue({ data: initial, error: null });
   db.maybeSingle.mockResolvedValue({ data: initial, error: null });
 });
 
 describe("Explicit manual values", () => {
+  it.each(["value", "pending", "zero", "manual", "cycle", "annual"])("keeps the same result when calculating only a requested month: %s", (state) => {
+    const data = dataset([measurement("a", 10), ...(state === "pending" ? [] : [measurement("b", state === "zero" ? 0 : 20)])]);
+    if (state === "manual") data.overrides = [{ ...initial, indicator_id: "ratio" }];
+    if (state === "cycle") data.rules = [rule("ratio", source("ratio"))];
+    if (state === "annual") data.rules = [rule("ratio", { type: "annual", indicatorId: "a", yearOffset: 0 }), rule("a", source("b"), "annual")];
+    const all = compute(data);
+    for (const item of data.indicators) for (const period of data.periods)
+      expect(computeMonth(data, item.id, period.month)).toEqual(all.values.get(item.id + "|" + period.month));
+  });
+  it("reads only the chosen indicator/month with an abortable request and the current saved version", async () => {
+    const signal = new AbortController().signal;
+    db.maybeSingle.mockResolvedValueOnce({ data: { ...target, indicator_value_overrides: [initial] }, error: null })
+      .mockResolvedValueOnce({ data: { month: initial.month }, error: null });
+    const loaded = await loadOverrideEditor(target.id, initial.month, signal);
+    expect(loaded).toEqual({ indicator: { id: target.id, name: target.name, unit: target.unit, decimals: target.decimals }, initial });
+    expect(db.from.mock.calls.map(([table]) => table)).toEqual(["indicators", "periods"]);
+    expect(db.eq).toHaveBeenCalledWith("indicator_value_overrides.month", initial.month);
+    expect(db.eq).toHaveBeenCalledWith("id", target.id);
+    expect(db.abortSignal).toHaveBeenCalledWith(signal);
+  });
+  it("accepts a confirmed absence of a manual value", async () => {
+    db.maybeSingle.mockResolvedValueOnce({ data: { ...target, indicator_value_overrides: [] }, error: null })
+      .mockResolvedValueOnce({ data: { month: initial.month }, error: null });
+    expect((await loadOverrideEditor(target.id, initial.month, new AbortController().signal)).initial).toBeNull();
+  });
+  it("does not interpret an error or a removed period as an absent manual value", async () => {
+    db.maybeSingle.mockResolvedValueOnce({ data: null, error: { message: "Sem acesso" } })
+      .mockResolvedValueOnce({ data: { month: initial.month }, error: null });
+    await expect(loadOverrideEditor(target.id, initial.month, new AbortController().signal)).rejects.toThrow("Sem acesso");
+    db.maybeSingle.mockResolvedValueOnce({ data: { ...target, indicator_value_overrides: [] }, error: null })
+      .mockResolvedValueOnce({ data: null, error: null });
+    await expect(loadOverrideEditor(target.id, initial.month, new AbortController().signal)).rejects.toThrow("não está mais disponível");
+  });
+  it("rejects a manual row from another month", async () => {
+    db.maybeSingle.mockResolvedValueOnce({ data: { ...target, indicator_value_overrides: [{ ...initial, month: "2026-02-01" }] }, error: null })
+      .mockResolvedValueOnce({ data: { month: initial.month }, error: null });
+    await expect(loadOverrideEditor(target.id, initial.month, new AbortController().signal)).rejects.toThrow("outro indicador ou mês");
+  });
   it("changes only the chosen month and its dependent results, preserving source data and rules", () => {
     const data = dataset([measurement("a", 10), measurement("b", 20), measurement("a", 30, "2026-02-01"), measurement("b", 40, "2026-02-01")]);
     data.indicators.push(indicator("dependent"));

@@ -16,6 +16,32 @@ export const overrideSchema = z.object({
 export const overrideColumns = "indicator_id,month,num_value,text_value,created_at,updated_at,created_by,updated_by";
 const conflict = "O valor manual foi alterado por outra pessoa. Seu preenchimento foi mantido. Copie-o e reabra a edição para conferir a versão atual.";
 
+const editorIndicatorSchema = z.object({
+  id: z.string().uuid(), name: z.string().min(1),
+  unit: z.string().min(1),
+  decimals: z.number().int().nonnegative(), indicator_value_overrides: z.array(overrideSchema).max(1),
+});
+
+/** Fresh version for just this edit; never reload all measurements/rules to open a dialog. */
+export async function loadOverrideEditor(indicatorId: string, month: string, signal: AbortSignal) {
+  const [indicatorResult, periodResult] = await Promise.all([
+    supabase.from("indicators").select(`id,name,unit,decimals,indicator_value_overrides(${overrideColumns})`)
+      .eq("id", indicatorId).eq("indicator_value_overrides.month", month).abortSignal(signal).maybeSingle(),
+    supabase.from("periods").select("month").eq("month", month).abortSignal(signal).maybeSingle(),
+  ]);
+  if (indicatorResult.error || periodResult.error) {
+    const cause = indicatorResult.error ?? periodResult.error;
+    throw new Error("Não foi possível conferir o valor manual deste indicador e mês: " + errorMessage(cause), { cause });
+  }
+  if (!indicatorResult.data || !periodResult.data)
+    throw new Error("O indicador ou o mês não está mais disponível. Atualize o painel.");
+  const { indicator_value_overrides: overrides, ...indicator } = editorIndicatorSchema.parse(indicatorResult.data);
+  const initial = overrides[0] ?? null;
+  if (indicator.id !== indicatorId || periodResult.data.month !== month || (initial && (initial.indicator_id !== indicatorId || initial.month !== month)))
+    throw new Error("A consulta retornou dados de outro indicador ou mês. Atualize o painel.");
+  return { indicator, initial };
+}
+
 /** null is an explicit request to restore the automatic result, never a failed/empty read. */
 export async function saveIndicatorOverride(
   indicator: Indicator, month: string, initial: IndicatorValueOverride | null, text: string | null,

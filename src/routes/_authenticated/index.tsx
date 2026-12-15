@@ -28,7 +28,6 @@ import {
   PanelTopOpen,
   Settings2,
   X,
-  Info,
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -40,14 +39,14 @@ import { indicatorSummary } from "@/lib/indicator-summary";
 import { describeCalculationError } from "@/lib/calculation-errors";
 import { reportError, errorMessage } from "@/lib/errors";
 import { CalculationIssue } from "@/components/CalculationIssue";
-import { formatValue, monthLabel, MONTH_NAMES, toEditString } from "@/lib/format";
+import { formatValue, monthLabel, MONTH_NAMES } from "@/lib/format";
 import { MultiSelect } from "@/components/MultiSelect";
-import { CellEditor } from "@/components/CellEditor";
+import { IndicatorTableRow, IndicatorStatusDot as Dot, STATUS_BG, STATUS_LABEL, type IndicatorRowContext, type EditingIndicatorCell } from "@/components/IndicatorTableRow";
 import { useAutoHideToolbar } from "@/hooks/use-auto-hide-toolbar";
 import { IndicatorDialog, type IndicatorDraft } from "@/components/IndicatorDialog";
 import { IndicatorSearchDialog } from "@/components/IndicatorSearchDialog";
 import { IndicatorNoteDialog } from "@/components/IndicatorNoteDialog";
-import { IndicatorOverrideDialog } from "@/components/IndicatorOverrideDialog";
+import { IndicatorOverrideDialog, type IndicatorOverrideTarget } from "@/components/IndicatorOverrideDialog";
 import { IndicatorProjectsDialog } from "@/components/IndicatorProjectsDialog";
 import { projectUrl, type IndicatorProjectTarget, type LinkedProject } from "@/lib/sprintart-contract";
 import { loadIndicatorNotePresence } from "@/lib/indicator-notes";
@@ -60,7 +59,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { exportExcel, readImport, exportGoals, readGoalsImport } from "@/lib/excel";
-import { achievement, goalFor, goalStatus, DIRECTIONS, type Status } from "@/lib/goals";
+import { achievement, goalFor, goalStatus, DIRECTIONS } from "@/lib/goals";
 import { GoalsDialog } from "@/components/GoalsDialog";
 import { RuleDialog } from "@/components/RuleDialog";
 import {
@@ -115,13 +114,13 @@ type IndicatorMonthTarget = { indicator: Indicator; month: string };
 function Dashboard() {
   const queryClient = useQueryClient();
   const [noteFor, setNoteFor] = useState<IndicatorMonthTarget | null>(null);
-  const [overrideFor, setOverrideFor] = useState<IndicatorMonthTarget | null>(null);
+  const [overrideFor, setOverrideFor] = useState<IndicatorOverrideTarget | null>(null);
   const [projectFor, setProjectFor] = useState<IndicatorProjectTarget | null>(null);
   const [createdProject, setCreatedProject] = useState<{ project: LinkedProject; url: string } | null>(null);
   return (
     <>
       <DashboardContent onOpenNote={setNoteFor} onOpenProject={setProjectFor} onOpenOverride={setOverrideFor} />
-      {overrideFor && <IndicatorOverrideDialog indicator={overrideFor.indicator} month={overrideFor.month} onClose={() => setOverrideFor(null)} />}
+      {overrideFor && <IndicatorOverrideDialog indicator={overrideFor.indicator} month={overrideFor.month} data={overrideFor.data} onClose={() => setOverrideFor(null)} />}
       {projectFor && <IndicatorProjectsDialog target={projectFor} onClose={() => setProjectFor(null)} onCreated={(project, url) => {
         void queryClient.invalidateQueries({ queryKey: ["indicator-project-presence"] });
         setCreatedProject({ project, url });
@@ -150,7 +149,7 @@ const DashboardContent = memo(function DashboardContent({
 }: {
   onOpenNote: (target: IndicatorMonthTarget) => void;
   onOpenProject: (target: IndicatorProjectTarget) => void;
-  onOpenOverride: (target: IndicatorMonthTarget) => void;
+  onOpenOverride: (target: IndicatorOverrideTarget) => void;
 }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -168,7 +167,7 @@ const DashboardContent = memo(function DashboardContent({
   const [fIndicators, setFIndicators] = useState<string[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [searchSelection, setSearchSelection] = useState<string | null>(null);
-  const [editing, setEditing] = useState<{ id: string; month: string; text: string } | null>(null);
+  const [editing, setEditing] = useState<EditingIndicatorCell | null>(null);
   const [dialog, setDialog] = useState<{
     mode: "new" | "edit";
     draft: IndicatorDraft;
@@ -237,14 +236,14 @@ const DashboardContent = memo(function DashboardContent({
   const years = useMemo(() => [...new Set(periods.map((p) => p.month.slice(0, 4)))], [periods]);
   const searchIndicators = indicators.filter((indicator) => fIndicators.includes(indicator.id));
 
-  const visibleMonths = periods
+  const visibleMonths = useMemo(() => periods
     .filter((p) => {
       const y = p.month.slice(0, 4),
         m = String(parseInt(p.month.slice(5, 7)));
       return (!fYear.length || fYear.includes(y)) && (!fMonth.length || fMonth.includes(m));
     })
-    .map((p) => p.month);
-  const visibleYears = [...new Set(visibleMonths.map((month) => month.slice(0, 4)))];
+    .map((p) => p.month), [periods, fYear, fMonth]);
+  const visibleYears = useMemo(() => [...new Set(visibleMonths.map((month) => month.slice(0, 4)))], [visibleMonths]);
 
   // Keep sector/group header rows only if some indicator under them is visible.
   const rows = useMemo(() => {
@@ -497,6 +496,19 @@ const DashboardContent = memo(function DashboardContent({
     },
     onError: (error, kind) => toast.error(reportError("Erro ao exportar", error, { kind })),
   });
+
+
+  const rowContext = useMemo<IndicatorRowContext>(() => ({
+    data, computed, visibleMonths, visibleYears, goals, goalCompany, notesAt, projectsAt,
+    notePresence: { isFetching: notePresence.isFetching },
+    projectPresence: { isFetching: projectPresence.isFetching },
+    saveCell: { isPending: saveCell.isPending, mutateAsync: saveCell.mutateAsync },
+    setSelected, setEditing,
+    onEditIndicator: (indicator) => setDialog({ mode: "edit", id: indicator.id, draft: draftFrom(indicator) }),
+    onOpenNote, onOpenProject, onOpenOverride,
+  }), [data, computed, visibleMonths, visibleYears, goals, goalCompany, notesAt, projectsAt,
+    notePresence.isFetching, projectPresence.isFetching, saveCell.isPending, saveCell.mutateAsync,
+    onOpenNote, onOpenProject, onOpenOverride]);
 
   if (error || goalsError)
     return (
@@ -1082,169 +1094,7 @@ const DashboardContent = memo(function DashboardContent({
                       />
                     </tr>
                   );
-                const isGroup = i.kind === "group";
-                const active = i.id === (editing?.id ?? selected);
-                return (
-                  <tr
-                    key={i.id}
-                    id={`indicator-row-${i.id}`}
-                    tabIndex={-1}
-                    onClick={() => setSelected(i.id)}
-                    aria-selected={active}
-                    className={`group cursor-pointer border-t border-border ${active ? "bg-highlight" : isGroup ? "bg-muted" : "hover:bg-accent/60"}`}
-                  >
-                    <td
-                      className={`sticky left-0 z-10 max-w-44 break-words px-3 py-0.5 sm:max-w-[360px] ${active ? "bg-highlight" : isGroup ? "bg-muted" : "bg-card group-hover:bg-accent"} ${i.bold || isGroup ? "font-semibold" : ""}`}
-                      style={{ paddingLeft: 12 + i.indent * 18 }}
-                    >
-                      <span className="flex items-center justify-between gap-2">
-                        <span className="min-w-0">{i.name}</span>
-                        {data?.rules.some(
-                          (rule) =>
-                            rule.indicator_id === i.id &&
-                            rule.cadence === "monthly" &&
-                            rule.expression !== null,
-                        ) && (
-                          <span className="shrink-0 rounded bg-secondary px-1 text-[10px] font-normal text-muted-foreground">
-                            Automático
-                          </span>
-                        )}
-                        <button
-                          aria-label="Editar indicador"
-                          className="shrink-0 opacity-0 group-hover:opacity-100"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setDialog({ mode: "edit", id: i.id, draft: draftFrom(i) });
-                          }}
-                        >
-                          <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
-                        </button>
-                      </span>
-                    </td>
-                    {visibleMonths.map((m) => {
-                      const v = get(i.id, m);
-                      const isEditing = editing?.id === i.id && editing.month === m;
-                      return (
-                        <td
-                          key={m}
-                          className={`indicator-value relative whitespace-nowrap px-1.5 py-0.5 text-right tabular-nums ${i.bold ? "font-bold" : "font-semibold"}`}
-                          title={
-                            v?.calculated || v?.overridden
-                              ? `${v.issue ? describeCalculationError(v.issue) : "Apuração automática: " + (v.description ?? "não definida")}. Clique duas vezes para informar um valor manual neste mês.`
-                              : v?.issue
-                                ? describeCalculationError(v.issue)
-                                : "Clique duas vezes para editar"
-                          }
-                          onDoubleClick={(e) => {
-                            e.stopPropagation();
-                            setSelected(i.id);
-                            if (v?.calculated || v?.overridden) {
-                              onOpenOverride({ indicator: i, month: m });
-                              return;
-                            }
-                            if (!v?.calculated && !isEditing && !saveCell.isPending)
-                              setEditing({
-                                id: i.id,
-                                month: m,
-                                text:
-                                  v?.num != null
-                                    ? toEditString(v.num, i.unit)
-                                    : (v?.text ??
-                                      data?.measurements.find(
-                                        (c) => c.indicator_id === i.id && c.month === m,
-                                      )?.text_value ??
-                                      ""),
-                              });
-                          }}
-                        >
-                          {/* Preserve the cell's dimensions while the editor overlays its value. */}
-                          <div
-                            className={isEditing ? "invisible" : undefined}
-                            aria-hidden={isEditing || undefined}
-                          >
-                            <div className="inline-flex items-center gap-1">
-                              {!isGroup && <button type="button" className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-sm focus-visible:ring-1 focus-visible:ring-ring ${projectsAt?.has(`${i.id}|${m}`) ? PRESENT_MARKER_COLOR : "text-muted-foreground hover:text-primary"}`} aria-label={`Projetos de ${i.name} em ${monthLabel(m)}`} aria-busy={projectPresence.isFetching} title={projectsAt === null ? "A presença de projetos ainda não foi confirmada. Clique para consultar." : projectsAt.has(`${i.id}|${m}`) ? "Há projetos vinculados a este indicador e período" : "Criar projeto ou consultar projetos vinculados"} onClick={(event) => {
-                                event.stopPropagation();
-                                onOpenProject({ indicatorId: i.id, month: m });
-                              }} onDoubleClick={(event) => event.stopPropagation()}><Plus className="h-3.5 w-3.5" strokeWidth={projectsAt?.has(`${i.id}|${m}`) ? 3 : 2} /></button>}
-                              {v?.issue ? (
-                                <CalculationIssue issue={v.issue} />
-                              ) : v?.num != null ? (
-                                formatValue(v.num, i.unit, i.decimals)
-                              ) : (
-                                (v?.text ??
-                                (v?.calculated ? (
-                                  <span className="text-xs font-normal text-muted-foreground">
-                                    Aguardando dados
-                                  </span>
-                                ) : (
-                                  ""
-                                )))
-                              )}
-                              {v?.overridden && <button type="button" className="rounded border border-orange-500/50 px-1 text-[10px] font-semibold text-orange-600 dark:text-orange-400" title="Valor manual aplicado somente neste mês. Clique para editar ou usar o cálculo automático." onClick={(event) => {
-                                event.stopPropagation();
-                                onOpenOverride({ indicator: i, month: m });
-                              }} onDoubleClick={(event) => event.stopPropagation()}>Manual</button>}
-                              {!isGroup && (
-                                <span className="inline-grid h-[1.2em] min-h-5 shrink-0 grid-rows-2 items-center justify-items-center">
-                                  <button
-                                    type="button"
-                                    className={`flex h-full w-4 items-center justify-center rounded-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring ${notesAt?.has(`${i.id}|${m}`) ? PRESENT_MARKER_COLOR : "text-muted-foreground hover:text-primary"}`}
-                                    aria-label={`Informações de ${i.name} em ${monthLabel(m)}`}
-                                    aria-busy={notePresence.isFetching}
-                                    title={notesAt === null ? "A presença de informações ainda não foi confirmada. Clique para consultar." : notesAt.has(`${i.id}|${m}`) ? "Há informações salvas neste período" : "Adicionar ou editar informações do período"}
-                                    onClick={(event) => {
-                                      event.stopPropagation();
-                                      onOpenNote({ indicator: i, month: m });
-                                    }}
-                                    onDoubleClick={(event) => event.stopPropagation()}
-                                  >
-                                    <Info className={INDICATOR_MARKER_SIZE} strokeWidth={notesAt?.has(`${i.id}|${m}`) ? 3 : 2} aria-hidden="true" />
-                                  </button>
-                                  {v?.num != null && !v.issue ? (
-                                    <Dot s={goalStatus(v.num, goalAt(i.id, m))} />
-                                  ) : (
-                                    <span />
-                                  )}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                          {isEditing && (
-                            <CellEditor
-                              initialValue={editing.text}
-                              label={`Editar ${i.name} em ${monthLabel(m)}`}
-                              onSave={async (text) => {
-                                await saveCell.mutateAsync({ ind: i, month: m, text });
-                                setEditing(null);
-                              }}
-                              onCancel={() => setEditing(null)}
-                            />
-                          )}
-                        </td>
-                      );
-                    })}
-                    {visibleYears.map((year) => {
-                      const total = computed?.totals.get(i.id + "|" + year);
-                      return (
-                        <td
-                          key={year}
-                          className="indicator-value whitespace-nowrap px-1.5 py-0.5 text-right font-semibold tabular-nums"
-                          title={total?.description ?? undefined}
-                        >
-                          {total?.issue ? (
-                            <CalculationIssue issue={total.issue} />
-                          ) : (
-                            formatValue(total?.num, i.unit, i.decimals)
-                          )}
-                        </td>
-                      );
-                    })}
-                    <td className="whitespace-nowrap px-3 py-0.5 text-muted-foreground">
-                      {i.companies.join(" / ")}
-                    </td>
-                  </tr>
-                );
+                return <IndicatorTableRow key={i.id} indicator={i} active={i.id === (editing?.id ?? selected)} editing={editing?.id === i.id ? editing : null} context={rowContext} />;
               })}
             </tbody>
           </table>
@@ -1297,27 +1147,3 @@ const DashboardContent = memo(function DashboardContent({
     </div>
   );
 });
-
-const STATUS_BG: Record<Status, string> = {
-  green: "bg-goal-green",
-  yellow: "bg-goal-yellow",
-  red: "bg-goal-red",
-  none: "bg-goal-none",
-};
-const STATUS_LABEL: Record<Status, string> = {
-  green: "meta atingida",
-  yellow: "próximo da meta",
-  red: "fora da meta",
-  none: "sem meta",
-};
-const INDICATOR_MARKER_SIZE = "h-[0.45em] min-h-2 w-[0.45em] min-w-2";
-const PRESENT_MARKER_COLOR = "text-orange-600 hover:text-orange-500 dark:text-orange-500 dark:hover:text-orange-400";
-function Dot({ s }: { s: Status }) {
-  return (
-    <span
-      aria-label={STATUS_LABEL[s]}
-      title={STATUS_LABEL[s]}
-      className={`inline-block ${INDICATOR_MARKER_SIZE} shrink-0 rounded-full ${STATUS_BG[s]}`}
-    />
-  );
-}

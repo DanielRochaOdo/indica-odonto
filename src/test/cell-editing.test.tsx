@@ -8,13 +8,17 @@ import * as formatting from "@/lib/format";
 import { loadIndicatorNotePresence } from "@/lib/indicator-notes";
 import { loadIndicatorProjectPresence } from "@/lib/sprintart.functions";
 
-const { upsert, remove, eq, loadAll } = vi.hoisted(() => ({
+const { upsert, remove, eq, loadAll, loadOverrideEditor } = vi.hoisted(() => ({
   upsert: vi.fn(),
   remove: vi.fn(),
   eq: vi.fn(),
   loadAll: vi.fn(),
+  loadOverrideEditor: vi.fn(),
 }));
 vi.mock("@/lib/data", () => ({ loadAll, loadGoals: vi.fn().mockResolvedValue([]) }));
+vi.mock("@/lib/indicator-overrides", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/indicator-overrides")>(), loadOverrideEditor,
+}));
 
 vi.mock("@tanstack/react-router", () => ({
   createFileRoute: () => (options: unknown) => ({ options }),
@@ -88,6 +92,10 @@ function setup(
     overrides,
   };
   loadAll.mockResolvedValue(data);
+  loadOverrideEditor.mockImplementation(async (id: string, period: string) => ({
+    indicator: data.indicators.find((item) => item.id === id),
+    initial: data.overrides.find((item) => item.indicator_id === id && item.month === period) ?? null,
+  }));
   client.setQueryData(["all"], data);
   client.setQueryData(["goals"], []);
   vi.spyOn(client, "invalidateQueries").mockResolvedValue();
@@ -141,6 +149,26 @@ afterEach(() => {
 });
 
 describe("Editing dashboard cells", () => {
+  it("opens the manual editor on an unselected row without rendering unrelated values or reloading the panel", async () => {
+    const { secondCell, secondRow, firstCell } = setup([
+      { indicator_id: "first", month, num_value: 0.0366, text_value: null },
+      { indicator_id: "unrelated", month, num_value: 9876, text_value: null },
+    ], [rule("second", source("first"))], [{ ...indicator, id: "unrelated", name: "Sem alteração", position: 3 }]);
+    await waitFor(() => expect(within(firstCell).getByRole("button", { name: /Projetos de/ })).toHaveAttribute("title", "Criar projeto ou consultar projetos vinculados"));
+    const formatValue = vi.spyOn(formatting, "formatValue");
+    loadOverrideEditor.mockReturnValue(new Promise(() => {}));
+    loadAll.mockClear();
+    doubleClick(secondCell);
+    expect(screen.getByRole("dialog")).toHaveTextContent("Valor manual · Segundo indicador");
+    expect(secondRow).toHaveAttribute("aria-selected", "true");
+    expect(loadAll).not.toHaveBeenCalled();
+    expect(loadOverrideEditor).toHaveBeenCalledExactlyOnceWith("second", month, expect.any(AbortSignal));
+    expect(formatValue.mock.calls.some(([value]) => value === 9876)).toBe(false);
+    formatValue.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Fechar" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(formatValue).not.toHaveBeenCalled();
+  });
   it("highlights persisted notes and projects only on their indicator/month and clears removed notes", async () => {
     vi.mocked(loadIndicatorNotePresence).mockResolvedValue([{ indicator_id: "second", month }]);
     vi.mocked(loadIndicatorProjectPresence).mockResolvedValue({ status: "ready", targets: [{ indicatorId: "first", month }] });
