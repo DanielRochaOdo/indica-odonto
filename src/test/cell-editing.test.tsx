@@ -6,6 +6,7 @@ import { rule, source } from "./indicator-fixtures";
 import { Route } from "@/routes/_authenticated/index";
 import * as formatting from "@/lib/format";
 import { loadIndicatorNotePresence } from "@/lib/indicator-notes";
+import { loadIndicatorProjectPresence } from "@/lib/sprintart.functions";
 
 const { upsert, remove, eq } = vi.hoisted(() => ({
   upsert: vi.fn(),
@@ -25,6 +26,13 @@ vi.mock("@/lib/indicator-notes", () => ({
   loadIndicatorNotePresence: vi.fn().mockResolvedValue([]),
   loadIndicatorNote: vi.fn().mockResolvedValue(null),
   saveIndicatorNote: vi.fn(),
+}));
+vi.mock("@/lib/sprintart.functions", () => ({
+  loadIndicatorProjectPresence: vi.fn().mockResolvedValue({ status: "ready", targets: [] }),
+  loadIndicatorProjectContext: vi.fn().mockResolvedValue({
+    token: "signed-context", sprintartUrl: "https://sprintart.example.test", projects: [],
+    origin: { indicatorName: "Primeiro indicador", displayValue: "3,66%", periodLabel: "nov/26" },
+  }),
 }));
 // jsdom has no layout; give the real chart a fixed container size for rendering.
 vi.mock("recharts", async (importOriginal) => {
@@ -103,6 +111,7 @@ function doubleClick(cell: HTMLElement) {
 
 beforeEach(() => {
   vi.mocked(loadIndicatorNotePresence).mockResolvedValue([]);
+  vi.mocked(loadIndicatorProjectPresence).mockResolvedValue({ status: "ready", targets: [] });
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -126,18 +135,56 @@ afterEach(() => {
 });
 
 describe("Editing dashboard cells", () => {
-  it("highlights persisted notes only on their indicator/month and clears removed notes", async () => {
+  it("highlights persisted notes and projects only on their indicator/month and clears removed notes", async () => {
     vi.mocked(loadIndicatorNotePresence).mockResolvedValue([{ indicator_id: "second", month }]);
+    vi.mocked(loadIndicatorProjectPresence).mockResolvedValue({ status: "ready", targets: [{ indicatorId: "first", month }] });
     const { firstCell, secondCell, client } = setup();
+    const firstProject = within(firstCell).getByRole("button", { name: /Projetos de/ });
+    const secondProject = within(secondCell).getByRole("button", { name: /Projetos de/ });
     const firstNote = within(firstCell).getByRole("button", { name: /Informações de/ });
     const secondNote = within(secondCell).getByRole("button", { name: /Informações de/ });
     await waitFor(() => {
+      expect(firstProject).toHaveClass("text-orange-600");
       expect(secondNote).toHaveClass("text-orange-600");
     });
+    expect(secondProject).not.toHaveClass("text-orange-600");
     expect(firstNote).not.toHaveClass("text-orange-600");
     vi.mocked(loadIndicatorNotePresence).mockResolvedValue([]);
     await act(async () => { await client.refetchQueries({ queryKey: ["indicator-note-presence"] }); });
     await waitFor(() => expect(secondNote).not.toHaveClass("text-orange-600"));
+    expect(firstProject).toHaveClass("text-orange-600");
+  });
+  it("exposes failed marker refreshes without leaving a stale project highlight", async () => {
+    vi.mocked(loadIndicatorProjectPresence).mockResolvedValue({ status: "ready", targets: [{ indicatorId: "first", month }] });
+    const { firstCell, client } = setup();
+    const button = within(firstCell).getByRole("button", { name: /Projetos de/ });
+    await waitFor(() => expect(button).toHaveClass("text-orange-600"));
+    vi.mocked(loadIndicatorProjectPresence).mockRejectedValue(new Error("Sprint Art indisponível"));
+    await act(async () => { await client.refetchQueries({ queryKey: ["indicator-project-presence"] }); });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Sprint Art indisponível");
+    expect(button).not.toHaveClass("text-orange-600");
+    expect(button).toHaveAttribute("title", expect.stringContaining("ainda não foi confirmada"));
+  });
+  it("opens projects without rendering the grid, and shows the created project link in the panel", async () => {
+    const formatValue = vi.spyOn(formatting, "formatValue");
+    const { firstCell, secondCell, secondRow } = setup();
+    await waitFor(() => expect(within(firstCell).getByRole("button", { name: /Projetos de/ })).toHaveAttribute("title", "Criar projeto ou consultar projetos vinculados"));
+    fireEvent.click(secondCell);
+    formatValue.mockClear();
+    doubleClick(within(firstCell).getByRole("button", { name: "Projetos de Primeiro indicador em nov/26" }));
+    const frame = await screen.findByTitle("Criar projeto no Sprint Art") as HTMLIFrameElement;
+    expect(screen.getByRole("dialog")).toHaveTextContent("Primeiro indicador · 3,66% | nov/26");
+    expect(frame.src).not.toContain("signed-context");
+    const channel = new URL(frame.src).searchParams.get("channel");
+    const project = { id: "00000000-0000-4000-8000-000000000001", titulo: "Projeto vinculado", status: "Planejamento", created_at: "2026-12-14T12:00:00Z" };
+    act(() => window.dispatchEvent(new MessageEvent("message", { source: frame.contentWindow, origin: "https://untrusted.example.test", data: { version: 1, channel, type: "created", project } })));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    act(() => window.dispatchEvent(new MessageEvent("message", { source: frame.contentWindow, origin: "https://sprintart.example.test", data: { version: 1, channel, type: "created", project } })));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Projeto vinculado" })).toHaveAttribute("href", `https://sprintart.example.test/projetos?project=${project.id}`);
+    expect(formatValue).not.toHaveBeenCalled();
+    expect(upsert).not.toHaveBeenCalled();
+    expect(secondRow).toHaveAttribute("aria-selected", "true");
   });
   it("opens and closes monthly information without rendering the grid again or writing data", async () => {
     const formatValue = vi.spyOn(formatting, "formatValue");

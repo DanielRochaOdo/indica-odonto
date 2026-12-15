@@ -2,6 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
+import { signInWithSprintart } from "@/lib/sprintart-auth";
 
 export const Route = createFileRoute("/auth")({
   head: () => ({
@@ -41,6 +42,13 @@ function AuthPage() {
           <img src="/logoOdontoart.png" alt="Odontoart Planos Odontológicos" className="h-12 w-[120px] object-cover object-center" />
           <h1 className="text-lg font-semibold">Painel de Indicadores</h1>
         </div>
+        <Button type="button" className="w-full" disabled={loading} onClick={async () => {
+          setLoading(true);
+          setError(null);
+          try { await signInWithSprintart(); }
+          catch (failure) { setError(failure instanceof Error ? failure.message : "Falha inesperada ao iniciar o login."); setLoading(false); }
+        }}>Entrar com Sprint Art</Button>
+        <p className="text-xs text-muted-foreground">Use sua conta do Sprint Art para acessar os projetos vinculados aos indicadores.</p>
         <label className="block space-y-1 text-sm">
           <span className="text-muted-foreground">Login (e-mail)</span>
           <input type="email" required autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} className="w-full rounded-md border border-input bg-background px-3 py-2 outline-none focus:ring-2 focus:ring-ring" />

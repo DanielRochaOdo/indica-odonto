@@ -47,7 +47,10 @@ import { useAutoHideToolbar } from "@/hooks/use-auto-hide-toolbar";
 import { IndicatorDialog, type IndicatorDraft } from "@/components/IndicatorDialog";
 import { IndicatorSearchDialog } from "@/components/IndicatorSearchDialog";
 import { IndicatorNoteDialog } from "@/components/IndicatorNoteDialog";
+import { IndicatorProjectsDialog } from "@/components/IndicatorProjectsDialog";
+import { projectUrl, type IndicatorProjectTarget, type LinkedProject } from "@/lib/sprintart-contract";
 import { loadIndicatorNotePresence } from "@/lib/indicator-notes";
+import { loadIndicatorProjectPresence } from "@/lib/sprintart.functions";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -109,10 +112,22 @@ const EMPTY_DRAFT: IndicatorDraft = {
 type IndicatorNoteTarget = { indicator: Indicator; month: string };
 
 function Dashboard() {
+  const queryClient = useQueryClient();
   const [noteFor, setNoteFor] = useState<IndicatorNoteTarget | null>(null);
+  const [projectFor, setProjectFor] = useState<IndicatorProjectTarget | null>(null);
+  const [createdProject, setCreatedProject] = useState<{ project: LinkedProject; url: string } | null>(null);
   return (
     <>
-      <DashboardContent onOpenNote={setNoteFor} />
+      <DashboardContent onOpenNote={setNoteFor} onOpenProject={setProjectFor} />
+      {projectFor && <IndicatorProjectsDialog target={projectFor} onClose={() => setProjectFor(null)} onCreated={(project, url) => {
+        void queryClient.invalidateQueries({ queryKey: ["indicator-project-presence"] });
+        setCreatedProject({ project, url });
+        setProjectFor(null);
+      }} />}
+      {createdProject && <div role="status" className="fixed bottom-4 right-4 z-40 flex max-w-[90vw] items-center gap-3 rounded-lg border bg-card p-4 text-sm shadow-lg">
+        <span>Projeto criado: <a className="text-primary underline" href={projectUrl(createdProject.url, createdProject.project.id)} target="_blank" rel="noopener noreferrer">{createdProject.project.titulo}</a></span>
+        <button aria-label="Fechar confirmação do projeto" onClick={() => setCreatedProject(null)}><X className="h-4 w-4" /></button>
+      </div>}
       {noteFor && (
         <IndicatorNoteDialog
           indicator={noteFor.indicator}
@@ -127,8 +142,10 @@ function Dashboard() {
 // Opening or closing information must not render the entire indicator grid again.
 const DashboardContent = memo(function DashboardContent({
   onOpenNote,
+  onOpenProject,
 }: {
   onOpenNote: (target: IndicatorNoteTarget) => void;
+  onOpenProject: (target: IndicatorProjectTarget) => void;
 }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -164,12 +181,17 @@ const DashboardContent = memo(function DashboardContent({
     error: goalsError,
   } = useQuery({ queryKey: ["goals"], queryFn: loadGoals, staleTime: 60_000, retry: false });
   const notePresence = useQuery({ queryKey: ["indicator-note-presence"], queryFn: loadIndicatorNotePresence, enabled: !!data, staleTime: 0, gcTime: 0, retry: false });
+  const projectPresence = useQuery({ queryKey: ["indicator-project-presence"], queryFn: () => loadIndicatorProjectPresence(), enabled: !!data, staleTime: 0, gcTime: 0, retry: false });
   const notesAt = useMemo(() => notePresence.data && !notePresence.error && !notePresence.isFetching
     ? new Set(notePresence.data.map((note) => `${note.indicator_id}|${note.month}`)) : null,
     [notePresence.data, notePresence.error, notePresence.isFetching]);
+  const projectsAt = useMemo(() => projectPresence.data?.status === "ready" && !projectPresence.error && !projectPresence.isFetching
+    ? new Set(projectPresence.data.targets.map((target) => `${target.indicatorId}|${target.month}`)) : null,
+    [projectPresence.data, projectPresence.error, projectPresence.isFetching]);
   useEffect(() => {
     if (notePresence.error) reportError("Erro ao identificar indicadores com notas", notePresence.error);
-  }, [notePresence.error]);
+    if (projectPresence.error) reportError("Erro ao identificar indicadores com projetos", projectPresence.error);
+  }, [notePresence.error, projectPresence.error]);
 
   useEffect(() => {
     const savedTheme = localStorage.getItem("odontoart-theme");
@@ -683,12 +705,14 @@ const DashboardContent = memo(function DashboardContent({
       </header>
 
       <main className="flex w-full min-w-0 flex-col gap-2 p-3 lg:min-h-0 lg:flex-1">
-        {notePresence.error && <div role="alert" className="rounded border border-destructive px-3 py-2 text-sm text-destructive">
-          <p>Não foi possível verificar os destaques de notas. {errorMessage(notePresence.error)}</p>
+        {(notePresence.error || projectPresence.error) && <div role="alert" className="rounded border border-destructive px-3 py-2 text-sm text-destructive">
+          <p>Não foi possível verificar todos os destaques de notas e projetos. {errorMessage(notePresence.error ?? projectPresence.error)}</p>
           <Button variant="outline" size="sm" className="mt-2" onClick={() => {
             if (notePresence.error) void notePresence.refetch();
+            if (projectPresence.error) void projectPresence.refetch();
           }}>Verificar destaques novamente</Button>
         </div>}
+        {projectPresence.data?.status === "requires_login" && !projectPresence.error && <p role="status" className="text-sm text-muted-foreground">Entre com Sprint Art pelo botão + para identificar os indicadores com projetos vinculados.</p>}
         {!!computed?.issues.length && (
           <p
             role={hasCalculationErrors ? "alert" : "status"}
@@ -1137,6 +1161,10 @@ const DashboardContent = memo(function DashboardContent({
                             aria-hidden={isEditing || undefined}
                           >
                             <div className="inline-flex items-center gap-1">
+                              {!isGroup && <button type="button" className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-sm focus-visible:ring-1 focus-visible:ring-ring ${projectsAt?.has(`${i.id}|${m}`) ? PRESENT_MARKER_COLOR : "text-muted-foreground hover:text-primary"}`} aria-label={`Projetos de ${i.name} em ${monthLabel(m)}`} aria-busy={projectPresence.isFetching} title={projectsAt === null ? "A presença de projetos ainda não foi confirmada. Clique para consultar." : projectsAt.has(`${i.id}|${m}`) ? "Há projetos vinculados a este indicador e período" : "Criar projeto ou consultar projetos vinculados"} onClick={(event) => {
+                                event.stopPropagation();
+                                onOpenProject({ indicatorId: i.id, month: m });
+                              }} onDoubleClick={(event) => event.stopPropagation()}><Plus className="h-3.5 w-3.5" strokeWidth={projectsAt?.has(`${i.id}|${m}`) ? 3 : 2} /></button>}
                               {v?.issue ? (
                                 <CalculationIssue issue={v.issue} />
                               ) : v?.num != null ? (
