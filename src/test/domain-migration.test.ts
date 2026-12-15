@@ -40,6 +40,7 @@ async function initialize(db: PGlite) {
 
 async function dataset(db: PGlite): Promise<IndicatorData> {
   return {
+    overrides: [],
     indicators: (
       await db.query<IndicatorData["indicators"][number]>(
         "SELECT id,position,kind,name,sector,grp,bold,indent,unit,decimals,companies,rmr,rid,rgr FROM public.indicators",

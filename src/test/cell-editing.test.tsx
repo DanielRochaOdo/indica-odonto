@@ -1,18 +1,20 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Measurement, Indicator, IndicatorRule } from "@/lib/indicators";
-import { rule, source } from "./indicator-fixtures";
+import type { Measurement, Indicator, IndicatorRule, IndicatorValueOverride } from "@/lib/indicators";
+import { manualValue, rule, source } from "./indicator-fixtures";
 import { Route } from "@/routes/_authenticated/index";
 import * as formatting from "@/lib/format";
 import { loadIndicatorNotePresence } from "@/lib/indicator-notes";
 import { loadIndicatorProjectPresence } from "@/lib/sprintart.functions";
 
-const { upsert, remove, eq } = vi.hoisted(() => ({
+const { upsert, remove, eq, loadAll } = vi.hoisted(() => ({
   upsert: vi.fn(),
   remove: vi.fn(),
   eq: vi.fn(),
+  loadAll: vi.fn(),
 }));
+vi.mock("@/lib/data", () => ({ loadAll, loadGoals: vi.fn().mockResolvedValue([]) }));
 
 vi.mock("@tanstack/react-router", () => ({
   createFileRoute: () => (options: unknown) => ({ options }),
@@ -71,9 +73,10 @@ function setup(
   ],
   rules: IndicatorRule[] = [],
   extraIndicators: Indicator[] = [],
+  overrides: IndicatorValueOverride[] = [],
 ) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData(["all"], {
+  const data = {
     indicators: [
       indicator,
       { ...indicator, id: "second", position: 1, name: "Segundo indicador" },
@@ -82,7 +85,10 @@ function setup(
     periods: [{ month }],
     measurements,
     rules,
-  });
+    overrides,
+  };
+  loadAll.mockResolvedValue(data);
+  client.setQueryData(["all"], data);
   client.setQueryData(["goals"], []);
   vi.spyOn(client, "invalidateQueries").mockResolvedValue();
   const Dashboard = Route.options.component as React.ComponentType;
@@ -210,7 +216,7 @@ describe("Editing dashboard cells", () => {
     expect(secondRow).toHaveAttribute("aria-selected", "true");
   });
 
-  it("shows named relationships and never opens a calculated result as an input", () => {
+  it("opens an explicit monthly manual value editor while preserving the automatic rule", async () => {
     const { secondCell } = setup(undefined, [
       rule("second", {
         type: "operation",
@@ -219,17 +225,16 @@ describe("Editing dashboard cells", () => {
         right: { type: "constant", value: 2 },
       }),
     ]);
-    expect(secondCell).toHaveAttribute("aria-readonly", "true");
     expect(secondCell).toHaveTextContent("7,32%");
     doubleClick(secondCell);
-    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
-    const description = screen.getByText(/Primeiro indicador \(nov\/26\).*multiplicado por/);
+    expect(await screen.findByRole("textbox")).toHaveValue("7,32");
+    const description = within(screen.getByRole("dialog")).getByText(/Primeiro indicador \(nov\/26\).*multiplicado por/);
     expect(description).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/Fórmula:|=[A-Z]\d+/);
     expect(upsert).not.toHaveBeenCalled();
   });
 
-  it("shows the missing source name and business period as pending data", () => {
+  it("allows an explicit manual value when source data is pending, with the diagnosis preserved", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const { secondCell } = setup(
       undefined,
@@ -247,7 +252,28 @@ describe("Editing dashboard cells", () => {
     expect(secondCell).toHaveTextContent("Base ativa Orto (nov/26)");
     expect(secondCell).not.toHaveTextContent("Erro no cálculo");
     doubleClick(secondCell);
-    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(await screen.findByRole("textbox")).toHaveValue("");
+    expect(screen.getByRole("dialog")).toHaveTextContent("Base ativa Orto (nov/26)");
+    expect(upsert).not.toHaveBeenCalled();
+  });
+  it("opens the manual editor from Revisar apuração when the month has no configured rule", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { secondCell } = setup(undefined, [rule("second", source("first"), "monthly", "2026-12-01")]);
+    doubleClick(within(secondCell).getByText("Revisar apuração"));
+    expect(await screen.findByRole("textbox")).toHaveValue("");
+    expect(screen.getByRole("dialog")).toHaveTextContent("ainda não foi definida para este mês");
+    expect(upsert).not.toHaveBeenCalled();
+  });
+  it("identifies a persisted manual value and opens it from its marker", async () => {
+    const { firstRow } = setup(undefined, [], [], [manualValue("first", 0.125, month)]);
+    expect(firstRow).toHaveTextContent("12,50%");
+    const marker = within(firstRow).getByRole("button", { name: "Manual" });
+    fireEvent.click(firstRow);
+    expect(screen.getAllByText("Manual")).toHaveLength(2);
+    fireEvent.click(marker);
+    expect(await screen.findByRole("textbox")).toHaveValue("12,5");
+    expect(screen.getByRole("button", { name: "Usar cálculo automático" })).toBeEnabled();
+    expect(upsert).not.toHaveBeenCalled();
   });
   it("preserves the draft and exposes the cause when persistence fails", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});

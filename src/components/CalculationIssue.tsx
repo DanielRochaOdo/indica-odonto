@@ -5,7 +5,6 @@ export function CalculationIssue({ issue }: { issue: CalculationError }) {
   return (
     <details
       className={`inline-block max-w-72 whitespace-normal text-left text-xs ${issue.severity === "pending" ? "text-muted-foreground" : "text-destructive"}`}
-      onClick={(event) => event.stopPropagation()}
     >
       <summary
         className="cursor-pointer font-semibold"

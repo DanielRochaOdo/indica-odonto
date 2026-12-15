@@ -43,4 +43,12 @@ export interface IndicatorData {
   periods: Period[];
   measurements: Measurement[];
   rules: IndicatorRule[];
+  overrides: IndicatorValueOverride[];
+}
+
+export interface IndicatorValueOverride extends Measurement {
+  created_at: string;
+  updated_at: string;
+  created_by: string;
+  updated_by: string;
 }

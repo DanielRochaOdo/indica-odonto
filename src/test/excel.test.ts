@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as XLSX from "xlsx";
 import { exportExcel, exportGoals, readGoalsImport, readImport } from "@/lib/excel";
 import { compute } from "@/lib/compute";
-import { measurement, indicator, periods, rule } from "./indicator-fixtures";
+import { measurement, indicator, periods, rule, manualValue } from "./indicator-fixtures";
 
 vi.mock("xlsx", async (importOriginal) => ({
   ...(await importOriginal<typeof import("xlsx")>()),
@@ -87,6 +87,7 @@ describe("Indicator workbook boundary", () => {
         num: 0.125,
         text: null,
         calculated: false,
+        overridden: false,
         description: null,
         issue: null,
       })),
@@ -96,6 +97,7 @@ describe("Indicator workbook boundary", () => {
         num: 0.125,
         text: null,
         calculated: true,
+        overridden: false,
         description: "Apuração automática",
         issue: null,
       })),
@@ -147,6 +149,7 @@ describe("Indicator workbook boundary", () => {
 
   it("round-trips exported numeric values without changing units", async () => {
     const computed = compute({
+      overrides: [],
       indicators: rows,
       periods,
       measurements: [measurement("a", 0.125), measurement("b", 3)],
@@ -164,16 +167,29 @@ describe("Indicator workbook boundary", () => {
     const changes = await readImport(workbookFile(book), rows, months, () => undefined);
     expect(changes.map((change) => change.num_value)).toEqual([0.125, 3]);
   });
+  it("identifies a manual value in the export and does not replace it through spreadsheet import", async () => {
+    const data = { indicators: rows, periods, measurements: [measurement("a", 0.25)], rules: [], overrides: [manualValue("a", 0.125)] };
+    const computed = compute(data);
+    const get = (id: string, month: string) => computed.values.get(`${id}|${month}`);
+    await exportExcel(rows, months, get, computed.totals);
+    const cell = vi.mocked(XLSX.writeFile).mock.calls[0]![0].Sheets["Indicadores"]!["C2"]!;
+    expect(cell.v).toBe(0.125);
+    expect(cell.c?.[0]?.t).toContain("Valor manual aplicado somente neste mês");
+    expect(await readImport(workbookFile(valueBook(0.9)), rows, months, get)).toEqual([]);
+    expect(data.measurements[0]!.num_value).toBe(0.25);
+  });
 
   it("blocks export of invalid monthly results and invalid totals", async () => {
     for (const computed of [
       compute({
+        overrides: [],
         indicators: rows,
         periods,
         measurements: [measurement("a", "#DIV/0!")],
         rules: [],
       }),
       compute({
+        overrides: [],
         indicators: rows,
         periods,
         measurements: [],

@@ -4,7 +4,7 @@ import type { User } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { indicatorProjectContext, indicatorProjectPresence, sprintartUserId } from "@/lib/sprintart.server";
 import { isProjectFrameMessage, projectUrl } from "@/lib/sprintart-contract";
-import { indicator, measurement, rule, ratio } from "./indicator-fixtures";
+import { indicator, measurement, rule, ratio, manualValue } from "./indicator-fixtures";
 import type { supabase } from "@/integrations/supabase/client";
 
 const loadData = vi.hoisted(() => vi.fn());
@@ -20,7 +20,7 @@ beforeEach(() => {
   vi.stubEnv("SPRINTART_URL", "https://sprintart.example.test");
   vi.stubEnv("SPRINTART_SUPABASE_URL", "https://sprintart.supabase.co");
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ projects: [] }))));
-  loadData.mockResolvedValue({ indicators: [indicator(target.indicatorId, { name: "Receita", unit: "moeda" })], periods: [{ month: target.month }], measurements: [measurement(target.indicatorId, 4643.04, target.month)], rules: [] });
+  loadData.mockResolvedValue({ overrides: [], indicators: [indicator(target.indicatorId, { name: "Receita", unit: "moeda" })], periods: [{ month: target.month }], measurements: [measurement(target.indicatorId, 4643.04, target.month)], rules: [] });
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 describe("Indicator project authorization", () => {
@@ -52,11 +52,18 @@ describe("Indicator project authorization", () => {
     expect(payload.exp! - payload.iat!).toBe(1800);
   });
   it("preserves pending data and never converts missing sources into zero", async () => {
-    loadData.mockResolvedValue({ indicators: [indicator("a", { name: "Cancelamentos" }), indicator("b", { name: "Base ativa" }), indicator(target.indicatorId)], periods: [{ month: target.month }], measurements: [measurement("a", 5, target.month)], rules: [rule(target.indicatorId, ratio())] });
+    loadData.mockResolvedValue({ overrides: [], indicators: [indicator("a", { name: "Cancelamentos" }), indicator("b", { name: "Base ativa" }), indicator(target.indicatorId)], periods: [{ month: target.month }], measurements: [measurement("a", 5, target.month)], rules: [rule(target.indicatorId, ratio())] });
     const result = await indicatorProjectContext(client, user, target);
     expect(result.origin).toMatchObject({ status: "pending", numericValue: null, textValue: null, displayValue: "Aguardando dados" });
     expect(result.origin.diagnosis).toContain("Base ativa");
     expect(result.origin.diagnosis).not.toMatch(/=[A-Z]+\d+/);
+  });
+  it("sends the current explicit monthly value to Sprint Art while keeping the automatic rule", async () => {
+    loadData.mockResolvedValue({ overrides: [manualValue(target.indicatorId, 5000, target.month)], indicators: [indicator(target.indicatorId, { name: "Receita", unit: "moeda" })], periods: [{ month: target.month }], measurements: [], rules: [rule(target.indicatorId, { type: "unresolved", reason: "missing_origin" })] });
+    const result = await indicatorProjectContext(client, user, target);
+    expect(result.origin).toMatchObject({ numericValue: 5000, status: "available", displayValue: expect.stringContaining("5.000,00") });
+    const { payload } = await jwtVerify(result.token, new TextEncoder().encode(secret), { issuer: "odontoart-indicadores", audience: "sprintart-projects" });
+    expect(payload['origin']).toEqual(result.origin);
   });
   it("requires a verified Sprint Art identity rather than an email match", async () => {
     expect(sprintartUserId(user)).toBe(actor);

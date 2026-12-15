@@ -24,7 +24,8 @@ export function prepareRule(candidate: IndicatorRule, data: IndicatorData): Indi
     ),
     parsed.data,
   ];
-  const issues = compute({ ...data, rules }).issues;
+  // A temporary manual value must not make a circular rule appear valid.
+  const issues = compute({ ...data, rules, overrides: [] }).issues;
   const issue = issues.find(
     (item) =>
       item.code === "circular_dependency" &&

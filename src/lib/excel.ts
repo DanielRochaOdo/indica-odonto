@@ -98,6 +98,9 @@ export async function exportExcel(
     for (let c = 0; c < months.length + years.length; c++) {
       const cell = ws[XLSX.utils.encode_cell({ r: r + 1, c: c + 2 })];
       if (cell && cell.t === "n") cell.z = fmt(i.unit, i.decimals);
+      const month = months[c];
+      if (cell && month && get(i.id, month)?.overridden)
+        cell.c = [{ a: "Indicadores", t: "Valor manual aplicado somente neste mês. A apuração automática e seus dados de origem foram preservados no sistema." }];
     }
   });
   ws["!cols"] = [
@@ -182,7 +185,7 @@ export async function readImport(
       const raw = row[c];
       if (raw === null || raw === undefined || raw === "") continue;
       const cur = get(ind.id, m);
-      if (cur?.calculated) continue;
+      if (cur?.calculated || cur?.overridden) continue;
       if (typeof raw === "string" && raw.trim().startsWith("="))
         throw new Error(
           `Indicador ${ind.name}, ${monthLabel(m)}: informe o valor observado, não uma fórmula.`,

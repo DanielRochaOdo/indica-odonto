@@ -8,6 +8,23 @@ export type Database = {
   };
   public: {
     Tables: {
+      indicator_value_overrides: {
+        Row: {
+          indicator_id: string; month: string; num_value: number | null; text_value: string | null;
+          created_at: string; updated_at: string; created_by: string; updated_by: string;
+        };
+        Insert: {
+          indicator_id: string; month: string; num_value?: number | null; text_value?: string | null;
+          created_at?: string; updated_at?: string; created_by?: string; updated_by?: string;
+        };
+        Update: {
+          num_value?: number | null; text_value?: string | null;
+        };
+        Relationships: [
+          { foreignKeyName: "indicator_value_overrides_indicator_id_fkey"; columns: ["indicator_id"]; isOneToOne: false; referencedRelation: "indicators"; referencedColumns: ["id"] },
+          { foreignKeyName: "indicator_value_overrides_month_fkey"; columns: ["month"]; isOneToOne: false; referencedRelation: "periods"; referencedColumns: ["month"] },
+        ];
+      };
       indicator_notes: {
         Row: {
           indicator_id: string;

@@ -4,6 +4,7 @@ import type {
   IndicatorData,
   IndicatorRule,
   Period,
+  IndicatorValueOverride,
 } from "@/lib/indicators";
 import type { Expression } from "@/lib/indicator-rules";
 
@@ -42,6 +43,9 @@ export function measurement(
 export function source(id: string, offset = 0): Expression {
   return { type: "indicator", indicatorId: id, period: { kind: "relative", offset } };
 }
+export function manualValue(id: string, value: number, month = periods[0]!.month): IndicatorValueOverride {
+  return { ...measurement(id, value, month), created_at: "2026-12-15T12:00:00Z", updated_at: "2026-12-15T12:00:00Z", created_by: "00000000-0000-4000-8000-000000000001", updated_by: "00000000-0000-4000-8000-000000000001" };
+}
 export function ratio(numerator = "a", base = "b"): Expression {
   return { type: "operation", operator: "divide", left: source(numerator), right: source(base) };
 }
@@ -66,5 +70,6 @@ export function dataset(
     periods,
     measurements,
     rules,
+    overrides: [],
   };
 }

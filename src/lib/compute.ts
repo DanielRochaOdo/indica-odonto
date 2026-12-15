@@ -11,6 +11,7 @@ export interface ComputedValue {
   num: number | null;
   text: string | null;
   calculated: boolean;
+  overridden: boolean;
   description: string | null;
   issue: CalculationError | null;
 }
@@ -41,8 +42,20 @@ export function compute(data: IndicatorData): Computed {
   if (byId.size !== data.indicators.length)
     throw new Error("Há indicadores com identificadores duplicados.");
   const measurements = new Map<string, IndicatorData["measurements"][number]>();
+  const overrides = new Map<string, IndicatorData["overrides"][number]>();
   const periods = new Set(data.periods.map((period) => period.month));
   const years = [...new Set(data.periods.map((period) => period.month.slice(0, 4)))];
+  if (!Array.isArray(data.overrides)) throw new Error("Os valores manuais dos indicadores não foram carregados.");
+  for (const entry of data.overrides) {
+    const key = entry.indicator_id + "|" + entry.month;
+    if (overrides.has(key) || !byId.has(entry.indicator_id) || !periods.has(entry.month))
+      throw new Error("Valor manual duplicado ou sem indicador/período: " + key);
+    if ((entry.num_value !== null) === (entry.text_value !== null) ||
+      (entry.num_value !== null && !Number.isFinite(entry.num_value)) ||
+      (entry.text_value !== null && (!entry.text_value.trim() || entry.text_value.trim().startsWith("=") || spreadsheetError(entry.text_value))))
+      throw new Error("Valor manual inválido no indicador/período: " + key);
+    overrides.set(key, entry);
+  }
   for (const entry of data.measurements) {
     const key = entry.indicator_id + "|" + entry.month;
     if (measurements.has(key) || !byId.has(entry.indicator_id) || !periods.has(entry.month))
@@ -207,7 +220,7 @@ export function compute(data: IndicatorData): Computed {
   function calculate(id: string, cadence: IndicatorRule["cadence"], period: string): ComputedValue {
     // An unregistered period has no observed data; do not extrapolate recursive rules outside the calendar.
     if (cadence === "monthly" ? !periods.has(period) : !years.includes(period))
-      return { num: null, text: null, calculated: false, description: null, issue: null };
+      return { num: null, text: null, calculated: false, overridden: false, description: null, issue: null };
     const key = cadence + "|" + id + "|" + period;
     if (memo.has(key)) return memo.get(key)!;
     const at = location(id, period);
@@ -224,11 +237,18 @@ export function compute(data: IndicatorData): Computed {
           cadence === "monthly" ? period : period + "-01-01",
         )
       : null;
+    const override = cadence === "monthly" ? overrides.get(id + "|" + period) : undefined;
+    if (override) {
+      const value = { num: override.num_value, text: override.text_value, calculated, overridden: true, description, issue: null };
+      memo.set(key, value);
+      return value;
+    }
     if (active.has(key))
       return {
         num: null,
         text: null,
         calculated,
+        overridden: false,
         description,
         issue: {
           ...calculationError(
@@ -291,6 +311,7 @@ export function compute(data: IndicatorData): Computed {
         num: typeof evaluated.value === "number" ? evaluated.value : null,
         text: typeof evaluated.value === "string" ? evaluated.value : null,
         calculated,
+        overridden: false,
         description,
         issue: evaluated.issue ? { ...evaluated.issue, path: [at, ...evaluated.issue.path] } : null,
       };

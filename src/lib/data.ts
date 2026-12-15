@@ -1,12 +1,13 @@
 ﻿import { supabase } from "@/integrations/supabase/client";
-import type { Measurement, Indicator, IndicatorData, IndicatorRule, Period } from "./indicators";
+import type { Measurement, Indicator, IndicatorData, IndicatorRule, IndicatorValueOverride, Period } from "./indicators";
+import { overrideColumns, overrideSchema } from "./indicator-overrides";
 import { ruleSchema } from "./indicator-rules";
 import { validateGoal, type Goal } from "./goals";
 import { errorMessage } from "./errors";
 
 /** Stable ordering is required so pagination cannot skip records with the same indicator. */
 export async function loadRows<T>(
-  table: "indicators" | "periods" | "indicator_measurements" | "indicator_rules" | "goals" | "indicator_notes",
+  table: "indicators" | "periods" | "indicator_measurements" | "indicator_rules" | "goals" | "indicator_notes" | "indicator_value_overrides",
   order: string[],
   columns: string,
   client: typeof supabase = supabase,
@@ -36,7 +37,7 @@ export function loadAll(): Promise<IndicatorData> {
 }
 
 export async function loadIndicatorData(client: typeof supabase): Promise<IndicatorData> {
-  const [indicators, periods, measurements, storedRules] = await Promise.all([
+  const [indicators, periods, measurements, storedRules, storedOverrides] = await Promise.all([
     loadRows<Indicator>(
       "indicators",
       ["position", "id"],
@@ -56,6 +57,7 @@ export async function loadIndicatorData(client: typeof supabase): Promise<Indica
       "indicator_id,cadence,period,expression",
       client,
     ),
+    loadRows<IndicatorValueOverride>("indicator_value_overrides", ["indicator_id", "month"], overrideColumns, client),
   ]);
   const rules = storedRules.map((rule) => {
     const parsed = ruleSchema.safeParse(rule);
@@ -65,7 +67,12 @@ export async function loadIndicatorData(client: typeof supabase): Promise<Indica
       });
     return parsed.data;
   });
-  return { indicators, periods, measurements, rules };
+  const overrides = storedOverrides.map((row) => {
+    const parsed = overrideSchema.safeParse(row);
+    if (!parsed.success) throw new Error(`Valor manual inválido no indicador ${row.indicator_id}, período ${row.month}.`, { cause: parsed.error });
+    return parsed.data;
+  });
+  return { indicators, periods, measurements, rules, overrides };
 }
 
 export async function loadGoals(): Promise<Goal[]> {

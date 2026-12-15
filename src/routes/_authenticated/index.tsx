@@ -47,6 +47,7 @@ import { useAutoHideToolbar } from "@/hooks/use-auto-hide-toolbar";
 import { IndicatorDialog, type IndicatorDraft } from "@/components/IndicatorDialog";
 import { IndicatorSearchDialog } from "@/components/IndicatorSearchDialog";
 import { IndicatorNoteDialog } from "@/components/IndicatorNoteDialog";
+import { IndicatorOverrideDialog } from "@/components/IndicatorOverrideDialog";
 import { IndicatorProjectsDialog } from "@/components/IndicatorProjectsDialog";
 import { projectUrl, type IndicatorProjectTarget, type LinkedProject } from "@/lib/sprintart-contract";
 import { loadIndicatorNotePresence } from "@/lib/indicator-notes";
@@ -109,16 +110,18 @@ const EMPTY_DRAFT: IndicatorDraft = {
   rgr: false,
 };
 
-type IndicatorNoteTarget = { indicator: Indicator; month: string };
+type IndicatorMonthTarget = { indicator: Indicator; month: string };
 
 function Dashboard() {
   const queryClient = useQueryClient();
-  const [noteFor, setNoteFor] = useState<IndicatorNoteTarget | null>(null);
+  const [noteFor, setNoteFor] = useState<IndicatorMonthTarget | null>(null);
+  const [overrideFor, setOverrideFor] = useState<IndicatorMonthTarget | null>(null);
   const [projectFor, setProjectFor] = useState<IndicatorProjectTarget | null>(null);
   const [createdProject, setCreatedProject] = useState<{ project: LinkedProject; url: string } | null>(null);
   return (
     <>
-      <DashboardContent onOpenNote={setNoteFor} onOpenProject={setProjectFor} />
+      <DashboardContent onOpenNote={setNoteFor} onOpenProject={setProjectFor} onOpenOverride={setOverrideFor} />
+      {overrideFor && <IndicatorOverrideDialog indicator={overrideFor.indicator} month={overrideFor.month} onClose={() => setOverrideFor(null)} />}
       {projectFor && <IndicatorProjectsDialog target={projectFor} onClose={() => setProjectFor(null)} onCreated={(project, url) => {
         void queryClient.invalidateQueries({ queryKey: ["indicator-project-presence"] });
         setCreatedProject({ project, url });
@@ -143,9 +146,11 @@ function Dashboard() {
 const DashboardContent = memo(function DashboardContent({
   onOpenNote,
   onOpenProject,
+  onOpenOverride,
 }: {
-  onOpenNote: (target: IndicatorNoteTarget) => void;
+  onOpenNote: (target: IndicatorMonthTarget) => void;
   onOpenProject: (target: IndicatorProjectTarget) => void;
+  onOpenOverride: (target: IndicatorMonthTarget) => void;
 }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -744,6 +749,7 @@ const DashboardContent = memo(function DashboardContent({
                 }
               >
                 {sel && kpi?.cur != null ? formatValue(kpi.cur, sel.unit, sel.decimals) : "—"}
+                {selectedValue?.overridden && <span className="ml-1 text-[10px] text-orange-600 dark:text-orange-400">Manual</span>}
               </span>
             )}
             <div className="flex shrink-0 items-center gap-3">
@@ -1121,18 +1127,21 @@ const DashboardContent = memo(function DashboardContent({
                       return (
                         <td
                           key={m}
-                          aria-readonly={v?.calculated || undefined}
                           className={`indicator-value relative whitespace-nowrap px-1.5 py-0.5 text-right tabular-nums ${i.bold ? "font-bold" : "font-semibold"}`}
                           title={
-                            v?.issue
-                              ? describeCalculationError(v.issue)
-                              : v?.calculated
-                                ? `Apuração automática: ${v.description}`
+                            v?.calculated || v?.overridden
+                              ? `${v.issue ? describeCalculationError(v.issue) : "Apuração automática: " + (v.description ?? "não definida")}. Clique duas vezes para informar um valor manual neste mês.`
+                              : v?.issue
+                                ? describeCalculationError(v.issue)
                                 : "Clique duas vezes para editar"
                           }
                           onDoubleClick={(e) => {
                             e.stopPropagation();
                             setSelected(i.id);
+                            if (v?.calculated || v?.overridden) {
+                              onOpenOverride({ indicator: i, month: m });
+                              return;
+                            }
                             if (!v?.calculated && !isEditing && !saveCell.isPending)
                               setEditing({
                                 id: i.id,
@@ -1172,6 +1181,10 @@ const DashboardContent = memo(function DashboardContent({
                                   ""
                                 )))
                               )}
+                              {v?.overridden && <button type="button" className="rounded border border-orange-500/50 px-1 text-[10px] font-semibold text-orange-600 dark:text-orange-400" title="Valor manual aplicado somente neste mês. Clique para editar ou usar o cálculo automático." onClick={(event) => {
+                                event.stopPropagation();
+                                onOpenOverride({ indicator: i, month: m });
+                              }} onDoubleClick={(event) => event.stopPropagation()}>Manual</button>}
                               {!isGroup && (
                                 <span className="inline-grid h-[1.2em] min-h-5 shrink-0 grid-rows-2 items-center justify-items-center">
                                   <button
