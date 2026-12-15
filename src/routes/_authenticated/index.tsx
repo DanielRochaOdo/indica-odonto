@@ -245,7 +245,10 @@ const DashboardContent = memo(function DashboardContent({
   const rows = useMemo(() => {
     const matches = (i: Indicator) =>
       (!fSector.length || fSector.includes(i.sector)) &&
-      (!fReport.length || fReport.some((r) => i[r as "rmr" | "rid" | "rgr"])) &&
+      (!fReport.length ||
+        fReport.some(
+          (r) => (r === "rmr-rid" && (i.rmr || i.rid)) || (r === "rgr" && i.rgr),
+        )) &&
       (!fCompany.length || i.companies.some((c) => fCompany.includes(c))) &&
       (!fIndicators.length || fIndicators.includes(i.id));
     const out: Indicator[] = [];
@@ -572,8 +575,7 @@ const DashboardContent = memo(function DashboardContent({
             <MultiSelect
               label="Relatório"
               options={[
-                { value: "rmr", label: "RMR" },
-                { value: "rid", label: "RID" },
+                { value: "rmr-rid", label: "RMR / RID" },
                 { value: "rgr", label: "RGR" },
               ]}
               value={fReport}
@@ -1042,15 +1044,6 @@ const DashboardContent = memo(function DashboardContent({
                     Total {year}
                   </th>
                 ))}
-                <th className="sticky top-0 z-20 bg-secondary px-2 py-2 text-center font-medium">
-                  RMR
-                </th>
-                <th className="sticky top-0 z-20 bg-secondary px-2 py-2 text-center font-medium">
-                  RID
-                </th>
-                <th className="sticky top-0 z-20 bg-secondary px-2 py-2 text-center font-medium">
-                  RGR
-                </th>
                 <th className="sticky top-0 z-20 bg-secondary px-3 py-2 text-left font-medium">
                   Empresa
                 </th>
@@ -1060,7 +1053,7 @@ const DashboardContent = memo(function DashboardContent({
               {rows.length === 0 && (
                 <tr>
                   <td
-                    colSpan={visibleMonths.length + visibleYears.length + 5}
+                    colSpan={visibleMonths.length + visibleYears.length + 2}
                     className="p-6 text-center text-muted-foreground"
                   >
                     Nenhum indicador para os filtros escolhidos.
@@ -1078,7 +1071,7 @@ const DashboardContent = memo(function DashboardContent({
                         {i.name}
                       </td>
                       <td
-                        colSpan={visibleMonths.length + visibleYears.length + 4}
+                        colSpan={visibleMonths.length + visibleYears.length + 1}
                         className="bg-sector"
                       />
                     </tr>
@@ -1234,11 +1227,6 @@ const DashboardContent = memo(function DashboardContent({
                         </td>
                       );
                     })}
-                    {(["rmr", "rid", "rgr"] as const).map((k) => (
-                      <td key={k} className="px-2 py-0.5 text-center text-muted-foreground">
-                        {isGroup ? "" : i[k] ? "Sim" : "Não"}
-                      </td>
-                    ))}
                     <td className="whitespace-nowrap px-3 py-0.5 text-muted-foreground">
                       {i.companies.join(" / ")}
                     </td>
