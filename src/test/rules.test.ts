@@ -1,32 +1,44 @@
 import { describe, expect, it } from "vitest";
-import { evaluate, type Val } from "@/lib/formula";
 import { variation, parseInput, formatValue } from "@/lib/format";
+import { compute } from "@/lib/compute";
+import { dataset, measurement, rule, source } from "./indicator-fixtures";
 
-const res = (cells: Record<string, Val>) => ({
-  get: (c: string, r: number) => cells[`${c}${r}`] ?? null,
-  colIndex: (c: string) => c.charCodeAt(0) - 64,
-  colAt: (i: number) => String.fromCharCode(64 + i),
-});
-
-describe("rules", () => {
-  it("formula over only empty cells stays empty, not zero", () => {
-    expect(evaluate("=B6+B7", res({}))).toBeNull();
+describe("Preserved numeric rules", () => {
+  it.each([
+    ["sum", 15],
+    ["average", 7.5],
+    ["min", 5],
+    ["max", 10],
+  ] as const)("preserves %s on numeric source records", (operation, expected) => {
+    const data = dataset(
+      [measurement("a", 10), measurement("b", 5)],
+      [rule("ratio", { type: "aggregate", operation, inputs: [source("a"), source("b")] })],
+    );
+    expect(compute(data).values.get("ratio|2026-01-01")?.num).toBe(expected);
   });
-  it("sum of totals uses the referenced cells", () => {
-    expect(evaluate("=B6+B7", res({ B6: 10, B7: 5 }))).toBe(15);
-  });
-  it("division by zero is invalid", () => {
-    expect(evaluate("=B5/B23", res({ B5: 10, B23: 0 }))).toBe("err");
+  it.each([
+    ["add", 15],
+    ["subtract", 5],
+    ["multiply", 50],
+    ["divide", 2],
+    ["power", 100000],
+  ] as const)("preserves arithmetic operation %s", (operator, expected) => {
+    const data = dataset(
+      [measurement("a", 10), measurement("b", 5)],
+      [rule("ratio", { type: "operation", operator, left: source("a"), right: source("b") })],
+    );
+    expect(compute(data).values.get("ratio|2026-01-01")?.num).toBe(expected);
   });
   it("variation requires valid values", () => {
     expect(variation(110, null)).toBeNull();
     expect(variation(110, 0)).toBeNull();
     expect(variation(90, 100)).toBeCloseTo(-0.1);
   });
-  it("percent input 12,5 is stored as 0.125", () => {
+  it("preserves localized percentages and money", () => {
     expect(parseInput("12,5", "percentual")).toEqual({ num: 0.125 });
+    expect(parseInput("R$ 1.234,56", "moeda")).toEqual({ num: 1234.56 });
   });
-  it("empty value is not zero", () => {
+  it("an empty value is not zero", () => {
     expect(parseInput("", "moeda")).toBeNull();
     expect(formatValue(null, "moeda", 2)).toBe("");
   });

@@ -1,8 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Indicator } from "@/lib/data";
+import type { Measurement, Indicator, IndicatorRule } from "@/lib/indicators";
+import { rule, source } from "./indicator-fixtures";
 import { Route } from "@/routes/_authenticated/index";
+import * as formatting from "@/lib/format";
+import { loadIndicatorNotePresence } from "@/lib/indicator-notes";
 
 const { upsert, remove, eq } = vi.hoisted(() => ({
   upsert: vi.fn(),
@@ -18,6 +21,11 @@ vi.mock("@/integrations/supabase/client", () => ({
   supabase: { from: () => ({ upsert, delete: remove }) },
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/lib/indicator-notes", () => ({
+  loadIndicatorNotePresence: vi.fn().mockResolvedValue([]),
+  loadIndicatorNote: vi.fn().mockResolvedValue(null),
+  saveIndicatorNote: vi.fn(),
+}));
 // jsdom has no layout; give the real chart a fixed container size for rendering.
 vi.mock("recharts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("recharts")>();
@@ -35,7 +43,6 @@ const month = "2026-11-01";
 const indicator: Indicator = {
   id: "first",
   position: 0,
-  sheet_row: null,
   kind: "indicator",
   name: "Primeiro indicador",
   sector: "Teste",
@@ -48,15 +55,25 @@ const indicator: Indicator = {
   rmr: false,
   rid: true,
   rgr: false,
-  total_formula: null,
 };
 
-function setup() {
+function setup(
+  measurements: Measurement[] = [
+    { indicator_id: "first", month, num_value: 0.0366, text_value: null },
+  ],
+  rules: IndicatorRule[] = [],
+  extraIndicators: Indicator[] = [],
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(["all"], {
-    indicators: [indicator, { ...indicator, id: "second", position: 1, name: "Segundo indicador" }],
-    periods: [{ month, sheet_col: null }],
-    cells: [{ indicator_id: "first", month, num_value: 0.0366, formula: null, text_value: null }],
+    indicators: [
+      indicator,
+      { ...indicator, id: "second", position: 1, name: "Segundo indicador" },
+      ...extraIndicators,
+    ],
+    periods: [{ month }],
+    measurements,
+    rules,
   });
   client.setQueryData(["goals"], []);
   vi.spyOn(client, "invalidateQueries").mockResolvedValue();
@@ -69,6 +86,7 @@ function setup() {
   const firstRow = screen.getByRole("row", { name: /Primeiro indicador/ });
   const secondRow = screen.getByRole("row", { name: /Segundo indicador/ });
   return {
+    client,
     firstRow,
     secondRow,
     firstCell: within(firstRow).getAllByRole("cell")[1]!,
@@ -84,6 +102,7 @@ function doubleClick(cell: HTMLElement) {
 }
 
 beforeEach(() => {
+  vi.mocked(loadIndicatorNotePresence).mockResolvedValue([]);
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -107,6 +126,159 @@ afterEach(() => {
 });
 
 describe("Editing dashboard cells", () => {
+  it("highlights persisted notes only on their indicator/month and clears removed notes", async () => {
+    vi.mocked(loadIndicatorNotePresence).mockResolvedValue([{ indicator_id: "second", month }]);
+    const { firstCell, secondCell, client } = setup();
+    const firstNote = within(firstCell).getByRole("button", { name: /Informações de/ });
+    const secondNote = within(secondCell).getByRole("button", { name: /Informações de/ });
+    await waitFor(() => {
+      expect(secondNote).toHaveClass("text-orange-600");
+    });
+    expect(firstNote).not.toHaveClass("text-orange-600");
+    vi.mocked(loadIndicatorNotePresence).mockResolvedValue([]);
+    await act(async () => { await client.refetchQueries({ queryKey: ["indicator-note-presence"] }); });
+    await waitFor(() => expect(secondNote).not.toHaveClass("text-orange-600"));
+  });
+  it("opens and closes monthly information without rendering the grid again or writing data", async () => {
+    const formatValue = vi.spyOn(formatting, "formatValue");
+    const { firstCell, secondCell, secondRow } = setup();
+    await waitFor(() => expect(within(firstCell).getByRole("button", { name: /Informações de/ })).toHaveAttribute("title", "Adicionar ou editar informações do período"));
+    fireEvent.click(secondCell);
+    expect(secondRow).toHaveAttribute("aria-selected", "true");
+    formatValue.mockClear();
+    const information = within(firstCell).getByRole("button", {
+      name: "Informações de Primeiro indicador em nov/26",
+    });
+    doubleClick(information);
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Informações · Primeiro indicador");
+    expect(
+      await screen.findByRole("textbox", { name: "Informações do período" }),
+    ).toBeInTheDocument();
+    expect(within(firstCell).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(upsert).not.toHaveBeenCalled();
+    expect(formatValue).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(formatValue).not.toHaveBeenCalled();
+    expect(secondRow).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("shows named relationships and never opens a calculated result as an input", () => {
+    const { secondCell } = setup(undefined, [
+      rule("second", {
+        type: "operation",
+        operator: "multiply",
+        left: source("first"),
+        right: { type: "constant", value: 2 },
+      }),
+    ]);
+    expect(secondCell).toHaveAttribute("aria-readonly", "true");
+    expect(secondCell).toHaveTextContent("7,32%");
+    doubleClick(secondCell);
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    const description = screen.getByText(/Primeiro indicador \(nov\/26\).*multiplicado por/);
+    expect(description).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/Fórmula:|=[A-Z]\d+/);
+    expect(upsert).not.toHaveBeenCalled();
+  });
+
+  it("shows the missing source name and business period as pending data", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { secondCell } = setup(
+      undefined,
+      [
+        rule("second", {
+          type: "operation",
+          operator: "divide",
+          left: source("first"),
+          right: source("base"),
+        }),
+      ],
+      [{ ...indicator, id: "base", name: "Base ativa Orto" }],
+    );
+    expect(secondCell).toHaveTextContent("Aguardando dados");
+    expect(secondCell).toHaveTextContent("Base ativa Orto (nov/26)");
+    expect(secondCell).not.toHaveTextContent("Erro no cálculo");
+    doubleClick(secondCell);
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  });
+  it("preserves the draft and exposes the cause when persistence fails", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const failure = { message: "Acesso negado", code: "42501" };
+    upsert.mockResolvedValueOnce({ error: failure });
+    const { secondCell } = setup();
+    doubleClick(secondCell);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "12,5" } });
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+    await waitFor(() =>
+      expect(within(secondCell).getByRole("alert")).toHaveTextContent("Acesso negado"),
+    );
+    expect(screen.getByRole("textbox")).toHaveValue("12,5");
+    expect(screen.getByRole("textbox")).toBeEnabled();
+    expect(log).toHaveBeenCalledWith(
+      "[Indicadores] Erro ao salvar valor",
+      expect.objectContaining({ indicatorId: "second", month, error: failure }),
+    );
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+    await waitFor(() => expect(screen.queryByRole("textbox")).not.toBeInTheDocument());
+    expect(upsert).toHaveBeenCalledTimes(2);
+  });
+
+  it("rejects a spreadsheet formula and lets the user enter a source value", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { secondCell } = setup();
+    doubleClick(secondCell);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "=1/0" } });
+    fireEvent.blur(screen.getByRole("textbox"));
+    await waitFor(() =>
+      expect(within(secondCell).getByRole("alert")).toHaveTextContent(
+        "Lançamentos não aceitam fórmulas",
+      ),
+    );
+    expect(upsert).not.toHaveBeenCalled();
+    expect(screen.getByRole("textbox")).toHaveValue("=1/0");
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "50" } });
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+    await waitFor(() => expect(upsert).toHaveBeenCalledTimes(1));
+  });
+
+  it("shows an actionable calculation diagnosis instead of a spreadsheet error string", () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { firstCell } = setup([
+      { indicator_id: "first", month, num_value: null, text_value: "#DIV/0!" },
+    ]);
+    expect(firstCell).toHaveTextContent("Revisar dados");
+    expect(firstCell).toHaveTextContent("O registro de origem contém um erro importado");
+    expect(firstCell).not.toHaveTextContent("#DIV/0!");
+    const disclosure = within(firstCell).getByText("Revisar dados");
+    expect(disclosure.tagName).toBe("SUMMARY");
+    expect(disclosure).toHaveAttribute("aria-label", expect.stringContaining("Primeiro indicador"));
+    expect(screen.getByRole("alert")).toHaveTextContent("1 apuração(ões)");
+    expect(log).toHaveBeenCalledWith(
+      "[Indicadores] Falha na apuração",
+      expect.objectContaining({ error: expect.objectContaining({ code: "source_error" }) }),
+    );
+    doubleClick(disclosure);
+    expect(within(firstCell).getByRole("textbox")).toHaveValue("#DIV/0!");
+  });
+
+  it("exposes a failed goals refresh instead of showing cached goals as current", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { client } = setup();
+    act(() => {
+      client
+        .getQueryCache()
+        .find({ queryKey: ["goals"] })!
+        .setState({ status: "error", error: new Error("Falha de conexão com metas") });
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Erro ao carregar metas: Falha de conexão com metas",
+      ),
+    );
+    expect(screen.queryByRole("region", { name: "Tabela de indicadores" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Tentar novamente" })).toBeInTheDocument();
+  });
   it("selects a value on the first click and keeps that selection through a double-click", () => {
     const { secondCell } = setup();
     const summary = screen.getByRole("region", { name: "Resumo do indicador" });
@@ -179,7 +351,6 @@ describe("Editing dashboard cells", () => {
       month,
       num_value: 0.0013,
       text_value: null,
-      formula: null,
     });
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   });
@@ -215,14 +386,13 @@ describe("Editing dashboard cells", () => {
   it("saves a changed value on blur and still allows intentional clearing", async () => {
     const { firstCell, secondCell } = setup();
     doubleClick(secondCell);
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "=1/100" } });
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "1" } });
     fireEvent.blur(screen.getByRole("textbox"));
     await waitFor(() =>
       expect(upsert).toHaveBeenCalledWith({
         indicator_id: "second",
         month,
-        formula: "=1/100",
-        num_value: null,
+        num_value: 0.01,
         text_value: null,
       }),
     );

@@ -1,3 +1,5 @@
+import { spreadsheetError } from "./calculation-errors";
+
 export type Unit = "moeda" | "percentual" | "inteiro" | "decimal" | "numero" | "horas" | "texto";
 
 export const UNITS: { value: Unit; label: string }[] = [
@@ -14,7 +16,8 @@ const nf = (min: number, max: number) =>
   new Intl.NumberFormat("pt-BR", { minimumFractionDigits: min, maximumFractionDigits: max });
 
 export function formatValue(v: number | null | undefined, unit: string, decimals: number): string {
-  if (v === null || v === undefined || !Number.isFinite(v)) return "";
+  if (v === null || v === undefined) return "";
+  if (!Number.isFinite(v)) throw new Error("Não é possível formatar um valor não finito.");
   switch (unit) {
     case "moeda":
       return "R$ " + nf(2, 2).format(v);
@@ -46,17 +49,24 @@ export function toEditString(v: number | null, unit: string): string {
 export function parseInput(raw: string, unit: string): { num: number } | { text: string } | null {
   const s = raw.trim();
   if (!s) return null;
+  const issue = spreadsheetError(s);
+  if (issue) throw new Error(issue.message);
   if (unit === "horas") {
     const m = s.match(/^(-?)(\d+):(\d{1,2})(?::(\d{1,2}))?$/);
     if (m) {
-      const d = (parseInt(m[2] ?? "0") * 3600 + parseInt(m[3] ?? "0") * 60 + parseInt(m[4] ?? "0")) / 86400;
+      const d = (Number(m[2]) * 3600 + Number(m[3]) * 60 + Number(m[4] ?? "0")) / 86400;
+      if (!Number.isFinite(d)) throw new Error("O valor de horas deve ser finito.");
       return { num: m[1] ? -d : d };
     }
   }
-  const cleaned = s.replace(/R\$\s?/i, "").replace(/%$/, "").replace(/\s/g, "");
+  const cleaned = s
+    .replace(/R\$\s?/i, "")
+    .replace(/%$/, "")
+    .replace(/\s/g, "");
   const normalized = cleaned.includes(",") ? cleaned.replace(/\./g, "").replace(",", ".") : cleaned;
   if (/^-?\d+(\.\d+)?$/.test(normalized)) {
     const n = parseFloat(normalized);
+    if (!Number.isFinite(n)) throw new Error("O valor numérico deve ser finito.");
     return { num: unit === "percentual" ? n / 100 : n };
   }
   return { text: s };
@@ -70,7 +80,20 @@ export function variation(current: number | null, previous: number | null): numb
 }
 
 const MONTHS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
-export const MONTH_NAMES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
+export const MONTH_NAMES = [
+  "Janeiro",
+  "Fevereiro",
+  "Março",
+  "Abril",
+  "Maio",
+  "Junho",
+  "Julho",
+  "Agosto",
+  "Setembro",
+  "Outubro",
+  "Novembro",
+  "Dezembro",
+];
 export function monthLabel(iso: string) {
   const [y = "", m = "1"] = iso.split("-");
   return `${MONTHS[parseInt(m) - 1]}/${y.slice(2)}`;
