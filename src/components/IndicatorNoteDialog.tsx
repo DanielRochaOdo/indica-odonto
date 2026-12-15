@@ -6,14 +6,8 @@ import { errorMessage, reportError } from "@/lib/errors";
 import { monthLabel } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { DialogFooter } from "@/components/ui/dialog";
+import { NativeDialog } from "@/components/ui/native-dialog";
 
 export function IndicatorNoteDialog({
   indicator,
@@ -29,7 +23,7 @@ export function IndicatorNoteDialog({
   const queryKey = ["indicator-note", indicator.id, month];
   const query = useQuery({
     queryKey,
-    queryFn: () => loadIndicatorNote(indicator.id, month),
+    queryFn: ({ signal }) => loadIndicatorNote(indicator.id, month, signal),
     staleTime: 0,
     retry: false,
     refetchOnMount: "always",
@@ -46,19 +40,12 @@ export function IndicatorNoteDialog({
   }, [query.error, indicator.id, indicator.name, month]);
 
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open && !saving) onClose();
-      }}
+    <NativeDialog
+      title={`Informações · ${indicator.name}`}
+      description={`${monthLabel(month)} · As alterações são salvas somente ao clicar em OK.`}
+      busy={saving}
+      onClose={onClose}
     >
-      <DialogContent className="max-w-xl">
-        <DialogHeader>
-          <DialogTitle>Informações · {indicator.name}</DialogTitle>
-          <DialogDescription>
-            {monthLabel(month)} · As alterações são salvas somente ao clicar em OK.
-          </DialogDescription>
-        </DialogHeader>
         {query.isPending || query.isFetching ? (
           <p role="status" className="py-4 text-sm text-muted-foreground">
             Carregando informações...
@@ -87,8 +74,7 @@ export function IndicatorNoteDialog({
             }}
           />
         ) : null}
-      </DialogContent>
-    </Dialog>
+    </NativeDialog>
   );
 }
 

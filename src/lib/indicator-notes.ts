@@ -16,13 +16,15 @@ const conflictMessage =
 export async function loadIndicatorNote(
   indicatorId: string,
   month: string,
+  signal?: AbortSignal,
 ): Promise<IndicatorNote | null> {
-  const { data, error } = await supabase
+  const query = supabase
     .from("indicator_notes")
     .select(columns)
     .eq("indicator_id", indicatorId)
-    .eq("month", month)
-    .maybeSingle();
+    .eq("month", month);
+  if (signal) query.abortSignal(signal);
+  const { data, error } = await query.maybeSingle();
   if (error)
     throw new Error("Não foi possível carregar as informações: " + errorMessage(error), {
       cause: error,

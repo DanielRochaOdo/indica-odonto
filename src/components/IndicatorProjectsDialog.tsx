@@ -5,7 +5,7 @@ import { loadIndicatorProjectContext } from "@/lib/sprintart.functions";
 import { isProjectFrameMessage, projectUrl, type IndicatorProjectTarget, type LinkedProject } from "@/lib/sprintart-contract";
 import { signInWithSprintart } from "@/lib/sprintart-auth";
 import { reportError, errorMessage } from "@/lib/errors";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { NativeDialog } from "@/components/ui/native-dialog";
 import { Button } from "@/components/ui/button";
 
 export function IndicatorProjectsDialog({ target, onClose, onCreated }: {
@@ -74,12 +74,13 @@ export function IndicatorProjectsDialog({ target, onClose, onCreated }: {
     frameUrl.searchParams.set("parentOrigin", window.location.origin);
     frameUrl.searchParams.set("channel", channel);
   }
-  return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
-    <DialogContent className="flex h-[96dvh] max-h-[96dvh] w-[96vw] max-w-[1600px] flex-col gap-3 overflow-hidden p-3 sm:p-4">
-      <DialogHeader className="shrink-0 pr-8">
-        <DialogTitle>Projetos do indicador</DialogTitle>
-        <DialogDescription>{data ? `${data.origin.indicatorName} · ${data.origin.displayValue} | ${data.origin.periodLabel}` : "Conectando ao Sprint Art..."}</DialogDescription>
-      </DialogHeader>
+  return <NativeDialog
+    title="Projetos do indicador"
+    description={data ? `${data.origin.indicatorName} · ${data.origin.displayValue} | ${data.origin.periodLabel}` : "Conectando ao Sprint Art..."}
+    busy={busy}
+    onClose={onClose}
+    className="h-[96dvh] w-[96vw] max-w-[1600px] gap-3 overflow-hidden p-3 sm:p-4"
+  >
       {query.isFetching && <p role="status" className="text-sm">Validando o indicador e consultando projetos...</p>}
       {query.error && <div className="space-y-2">
         <p role="alert" className="text-sm text-destructive">{errorMessage(query.error)}</p>
@@ -104,6 +105,5 @@ export function IndicatorProjectsDialog({ target, onClose, onCreated }: {
         {!loaded && <Button variant="outline" onClick={() => { setChannel(crypto.randomUUID()); setReady(false); setFrameError(null); }}>Carregar formulário novamente</Button>}
       </div>}
       {frameUrl && <iframe key={channel} ref={frame} src={frameUrl.href} title="Criar projeto no Sprint Art" className="min-h-0 w-full flex-1 rounded border bg-background" referrerPolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-forms" />}
-    </DialogContent>
-  </Dialog>;
+  </NativeDialog>;
 }

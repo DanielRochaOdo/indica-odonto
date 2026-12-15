@@ -12,6 +12,7 @@ const db = vi.hoisted(() => ({
   maybeSingle: vi.fn(),
   order: vi.fn(),
   range: vi.fn(),
+  abortSignal: vi.fn(),
 }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: db }));
 const note: IndicatorNote = {
@@ -23,7 +24,7 @@ const note: IndicatorNote = {
 };
 beforeEach(() => {
   vi.resetAllMocks();
-  for (const name of ["from", "select", "eq", "insert", "update", "delete", "order"] as const)
+  for (const name of ["from", "select", "eq", "insert", "update", "delete", "order", "abortSignal"] as const)
     db[name].mockReturnValue(db);
   db.single.mockResolvedValue({ data: note, error: null });
   db.maybeSingle.mockResolvedValue({ data: note, error: null });
@@ -41,7 +42,9 @@ describe("Information persistence by indicator and month", () => {
     await expect(loadIndicatorNotePresence()).rejects.toThrow(/registro 1000: Conexão perdida/);
   });
   it("loads exactly the chosen indicator and month and distinguishes an absent note", async () => {
-    expect(await loadIndicatorNote(note.indicator_id, note.month)).toEqual(note);
+    const signal = new AbortController().signal;
+    expect(await loadIndicatorNote(note.indicator_id, note.month, signal)).toEqual(note);
+    expect(db.abortSignal).toHaveBeenCalledWith(signal);
     expect(db.from).toHaveBeenCalledWith("indicator_notes");
     expect(db.eq).toHaveBeenCalledWith("indicator_id", note.indicator_id);
     expect(db.eq).toHaveBeenCalledWith("month", note.month);
